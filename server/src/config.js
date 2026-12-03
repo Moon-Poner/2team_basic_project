@@ -29,4 +29,16 @@ export const config = {
     model: process.env.BOT_MODEL || 'claude-opus-5-5',
     effort: process.env.BOT_EFFORT || 'low', // low / medium / high — 높을수록 깊게 생각하지만 느리고 비쌈
   },
+  // 구글 캘린더 연동. 클라이언트 ID·비밀번호는 Google Cloud 콘솔에서 발급해 이 .env 에만 (화면 코드·GitHub 금지)
+  // 둘 중 하나라도 없으면 연동 버튼이 "설정 필요"로 보이고 나머지 기능은 그대로 돈다
+  google: {
+    clientId: process.env.GOOGLE_CLIENT_ID || null,
+    clientSecret: process.env.GOOGLE_CLIENT_SECRET || null,
+    // 구글이 로그인 뒤 돌려보낼 주소. 콘솔의 "승인된 리디렉션 URI"와 글자 하나까지 같아야 한다
+    // 기본값은 Vite(5173)를 거쳐 서버로 오는 주소 → 구글은 http 주소로는 localhost 만 허용한다
+    redirectUri: process.env.GOOGLE_REDIRECT_URI || `${process.env.CLIENT_ORIGIN ?? 'http://localhost:5173'}/api/google/callback`,
+    timeZone: process.env.GOOGLE_TIME_ZONE || 'Asia/Seoul',
+    // DB 에 넣는 구글 연결 정보(refresh token)를 잠그는 열쇠의 재료. 비우면 JWT_SECRET 으로 만든다
+    tokenKey: process.env.GOOGLE_TOKEN_KEY || process.env.JWT_SECRET,
+  },
 };

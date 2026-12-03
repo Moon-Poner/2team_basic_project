@@ -8,6 +8,8 @@ import userRoutes from './modules/users/users.routes.js';
 import departmentRoutes from './modules/departments/departments.routes.js';
 import driveRoutes from './modules/drive/drive.routes.js';
 import botRoutes from './modules/bot/bot.routes.js';
+import googleRoutes from './modules/google/google.routes.js';
+import calendarRoutes from './modules/calendar/calendar.routes.js';
 
 export const app = express();
 
@@ -26,6 +28,8 @@ app.use('/api/users', userRoutes);
 app.use('/api/departments', departmentRoutes);
 app.use('/api/drive', driveRoutes);
 app.use('/api/bot', botRoutes);
+app.use('/api/google', googleRoutes);
+app.use('/api/calendar', calendarRoutes);
 
 // 올린 파일(프로필 사진). nosniff: 브라우저가 내용을 보고 다른 형식(HTML 등)으로 해석하지 못하게
 app.use(

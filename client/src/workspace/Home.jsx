@@ -2,8 +2,11 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth.js';
 import { useUnread } from '../notifications/useUnread.js';
 import { useDemo, todayKey, dateLabel, MEETING_ROOMS } from './demoData.js';
+import { useGoogleEvents } from '../google/googleCalendar.js';
+import { useMyEvents } from '../calendar/useCalendar.js';
 
 const hh = (h) => `${String(h).padStart(2, '0')}:00`;
+const nowHm = () => new Date().toTimeString().slice(0, 5);
 
 // 메인 첫 화면 "오늘" (TeamTalk 시안의 홈 대시보드): 오늘 확인할 것을 한눈에
 // 안 읽은 대화는 진짜 숫자, 나머지 카드는 업무 메뉴 시연 데이터
@@ -12,6 +15,8 @@ export default function Home({ rooms }) {
   const { counts } = useUnread();
   const { state } = useDemo();
   const t = todayKey();
+  const google = useGoogleEvents(t, t); // 구글 캘린더를 연결했으면 오늘 내 구글 일정도 (실제)
+  const mine = useMyEvents(t, t); // 캘린더에 저장한 내 일정 (실제)
 
   const unreadRooms = rooms.filter((r) => counts[r.id] > 0).sort((a, b) => counts[b.id] - counts[a.id]);
   const unreadTotal = unreadRooms.reduce((n, r) => n + counts[r.id], 0);
@@ -20,6 +25,8 @@ export default function Home({ rooms }) {
   const today = [
     ...state.bookings.filter((b) => b.date === t).map((b) => ({ key: `b${b.id}`, time: hh(b.start), title: b.title, sub: `${MEETING_ROOMS.find((r) => r.id === b.room).name} · ${hh(b.start)}~${hh(b.end)}${b.mine ? ' · 내 예약' : ''}`, kind: '회의', past: b.end <= new Date().getHours() })),
     ...state.events.filter((e) => e.date === t).map((e) => ({ key: `e${e.id}`, time: e.time, title: e.title, sub: '', kind: '일정' })),
+    ...mine.events.map((e) => ({ key: `m${e.id}`, time: e.allDay ? '종일' : e.start, title: e.title, sub: `${e.mine ? '내 일정' : `${e.owner.nickname} 공유`}${e.allDay ? '' : ` · ~${e.end}`}`, kind: '일정', past: !e.allDay && e.end <= nowHm() })),
+    ...google.events.map((e) => ({ key: `g${e.id}`, time: e.time, title: e.title, sub: `Google${e.end ? ` · ~${e.end}` : ''}${e.location ? ` · ${e.location}` : ''}`, kind: 'Google', past: !e.allDay && Boolean(e.end) && e.end <= nowHm() })),
   ].sort((a, b) => a.time.localeCompare(b.time));
   const total = unreadRooms.length + todo.length + notices.length + today.length;
 
@@ -81,7 +88,7 @@ export default function Home({ rooms }) {
 
         <section className="tt-card">
           <h2>
-            오늘 일정 <span className="tt-proto">시연</span> <Link to="/w/meeting" className="tt-more-link">회의실 →</Link>
+            오늘 일정 <Link to="/w/calendar" className="tt-more-link">캘린더 →</Link>
           </h2>
           {today.length === 0 ? (
             <p className="muted tt-empty">오늘 일정이 없어요</p>

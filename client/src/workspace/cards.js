@@ -103,6 +103,18 @@ export function applyToDemo(demo, kind, v, me) {
   return demo;
 }
 
+// 구글 캘린더에도 넣을 수 있는 카드 → 서버 POST /api/google/events 에 보낼 값 (그 밖의 카드는 null)
+export function googleEventFrom(kind, v) {
+  if (kind === 'meeting') {
+    const room = MEETING_ROOMS.find((r) => r.id === v.room);
+    return { title: v.title, date: v.date, allDay: false, start: hh(v.start), end: hh(v.end), location: `${room.name} (${room.where})`, description: v.people ? `참석: ${v.people}` : '' };
+  }
+  if (kind === 'vacation') {
+    return { title: `🌴 ${v.type}`, date: v.from, endDate: v.to, allDay: true, description: [v.reason && `사유: ${v.reason}`, v.proxy && `업무 대행: ${v.proxy}`].filter(Boolean).join('\n') };
+  }
+  return null;
+}
+
 // 회의실이 그 시간에 비었는지
 export function isFree(bookings, { room, date, start, end }) {
   return !bookings.some((b) => b.room === room && b.date === date && b.start < end && start < b.end);

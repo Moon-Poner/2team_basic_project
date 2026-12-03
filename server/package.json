@@ -19,6 +19,7 @@
     "jszip": "3.10.2",
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
+    "node-ical": "0.27.6",
     "pdfjs-dist": "6.5.438",
     "socket.io": "^4.8.4"
   },

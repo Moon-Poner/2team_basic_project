@@ -75,9 +75,55 @@ KDT 풀스택 4회차 기본 프로젝트 2팀 · 주제: **실시간 채팅 웹
 |---|---|
 | 화면 | React 19 (Vite), React Router, socket.io-client |
 | 서버 | Node.js + Express 5 (REST API) |
-| 실시간 | Socket.IO (Express와 같은 서버·포트) |
+| 실시간 | **WebSocket** — Socket.IO 4 로 구현 (Express와 같은 서버·포트 3000) → [아래 설명](#백엔드-및-통신-rest-api--websocket) |
 | DB | MySQL 8.4 (mysql2) |
 | 로그인 | JWT + bcryptjs (토큰은 브라우저 localStorage에 저장) |
+
+## 백엔드 및 통신 (REST API + WebSocket)
+
+과제 목표 3번 "백엔드 및 통신"을 이렇게 구현했어요. 서버 하나(Node.js, 포트 3000)가 **REST API**와 **WebSocket 서버**를 같이 맡아요.
+
+| 과제 항목 | 구현 | 위치 |
+|---|---|---|
+| Node.js REST API 구축 | Express 5. 로그인·회원가입, 채팅방, 지난 메시지, 사용자·프로필, 부서, 공유 드라이브, AI 봇 | `server/src/modules/<기능>/*.routes.js` · [REST API 문서](docs/REST-API.md) |
+| **WebSocket 서버 구현** | Socket.IO 4 서버를 Express 와 같은 http 서버에 붙임. 실시간 메시지, 읽음 표시, 알림, 반응·수정·삭제, 드라이브 변경 알림 | `server/src/socket/` · [소켓 이벤트 문서](docs/소켓-이벤트.md) |
+| 데이터베이스 연동 및 메시지 저장 | MySQL 8.4 (mysql2). 소켓으로 받은 메시지를 **DB 에 먼저 저장한 뒤** 방 사람들에게 보냄 | `server/src/db.js` · `db/schema.sql` |
+
+### 무엇을 REST 로, 무엇을 WebSocket 으로?
+
+| | REST API (HTTP) | WebSocket (Socket.IO) |
+|---|---|---|
+| 방식 | 화면이 물어보면 서버가 한 번 답함 | 연결을 계속 열어 두고 **서버가 먼저** 보낼 수 있음 |
+| 맡는 일 | 로그인, 방 목록·만들기, **지난 메시지 불러오기**, 파일 올리기·내려받기, 프로필 | **새 메시지 보내기·받기**, 읽음 숫자, 새 메시지 알림, 반응, 수정·삭제, 드라이브 변경 알림 |
+| 예 | `GET /api/rooms/3/messages` | 보내기 `message:send` → 서버가 저장 → 방 사람 모두에게 `message:new` |
+
+### Socket.IO 와 WebSocket 의 관계
+
+- **Socket.IO 는 WebSocket 위에 만든 라이브러리**예요. 실제 메시지는 WebSocket 연결로 오가고, Socket.IO 가 그 위에 자동 재연결, 방(room) 단위로 보내기, 응답 확인(ack)을 더해 줘요.
+- 연결 순서 (Socket.IO 기본 동작, 우리 서버에서 확인함):
+
+```text
+① HTTP 롱폴링으로 먼저 연결   GET /socket.io/?EIO=4&transport=polling      → 연결 번호(sid) 받음
+② WebSocket 으로 업그레이드    GET /socket.io/?EIO=4&transport=websocket&sid=…  (Upgrade: websocket)
+                               ← 101 Switching Protocols
+③ 이후 모든 실시간 메시지는 WebSocket 으로만 (폴링은 닫힘)
+   WebSocket 이 막힌 네트워크면 폴링으로 계속 동작 (채팅이 끊기지 않게)
+```
+
+- 확인하는 법: 브라우저 개발자 도구 → **Network → WS** 탭 → `socket.io/?…transport=websocket` (상태 101) → **Messages** 에서 `message:send`, `message:new` 가 오가는 것을 볼 수 있어요.
+- 참고: Socket.IO 는 자기 형식으로 메시지를 감싸서, 일반 WebSocket 클라이언트(`new WebSocket(…)`)로는 바로 붙을 수 없고 `socket.io-client` 로 연결해요.
+
+### 메시지 하나가 가는 길
+
+```text
+[보내는 화면] --(WebSocket) message:send--> [서버] 로그인·방 참여 확인 → MySQL messages 에 저장
+                                              ├─(WebSocket) message:new ──────> 그 방을 보고 있는 화면들
+                                              └─(WebSocket) notify:message ───> 방 참여자 (안 읽은 수 +1, 알림)
+[다른 화면] 방을 보고 읽으면 --(WebSocket) message:read--> 서버가 책갈피 저장 → read:update 로 읽음 숫자 갱신
+[새로고침·재연결] --(REST) GET /api/rooms/:id/messages--> DB 에서 지난 메시지 불러오기
+```
+
+- 연결할 때 로그인 표(JWT)를 함께 보내고, 서버가 확인한 뒤에만 연결돼요 (`server/src/socket/index.js`).
 
 ## 폴더 구조
 

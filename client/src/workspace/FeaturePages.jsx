@@ -1,5 +1,19 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../auth/useAuth.js';
+import GoogleConnect from '../google/GoogleConnect.jsx';
+import { useGoogleEvents, CONNECT_RESULT } from '../google/googleCalendar.js';
+import EventDialog from '../calendar/EventDialog.jsx';
+import DayDialog from '../calendar/DayDialog.jsx';
+import EventDetail from '../calendar/EventDetail.jsx';
+import Icon from '../calendar/Icon.jsx';
+import { useMyEvents, spreadByDay } from '../calendar/useCalendar.js';
+import { colorHex, visibilityLabel, sharedLabel } from '../calendar/calendarOptions.js';
+import UpcomingPager from '../calendar/UpcomingPager.jsx';
+import When from '../calendar/When.jsx';
+import { dayTitle } from '../calendar/dates.js';
+import CalendarGuide from '../calendar/CalendarGuide.jsx';
+import MonthPicker from '../calendar/MonthPicker.jsx';
 import { emitAck } from '../lib/socket.js';
 import CardComposer from './CardComposer.jsx';
 import { buildCard } from './cards.js';
@@ -16,12 +30,13 @@ const md = (key) => {
 };
 
 // 화면 위쪽 제목 줄 (시연 표시 포함)
-function PageHead({ icon, title, sub, children }) {
+function PageHead({ icon, title, sub, children, proto = true }) {
   return (
     <header className="tt-page-head">
       <div>
         <h1>
-          {icon} {title} <span className="tt-proto">시연</span>
+          {icon && `${icon} `}
+          {title} {proto && <span className="tt-proto">시연</span>}
         </h1>
         {sub && <p className="muted">{sub}</p>}
       </div>
@@ -329,6 +344,21 @@ function Row({ room, date, bookings, past, onPick }) {
 }
 
 // ── 캘린더 (월) ──
+// 내 일정은 서버에 저장(실제, 나만·부서·전체 공개), Google 일정은 연결하면 실제 내 구글 캘린더에서,
+// 회의실 예약·휴가·공지는 아직 시연 데이터
+const toGoogleItem = (e) => ({ id: `g${e.id}`, date: e.date, time: e.time, end: e.end, title: e.title, kind: 'google', link: e.link, location: e.location });
+// 캘린더 일정: 내 것(mine, 누르면 수정) / 남이 부서·전체에 공개한 것(shared, 보기만, 이름 표시)
+const toMineItem = (e) => ({
+  id: `m${e.id}:${e.day}`,
+  date: e.day,
+  time: e.allDay ? '종일' : e.start,
+  title: e.mine ? e.title : `${e.owner.nickname} · ${e.title}`,
+  kind: e.mine ? 'mine' : 'shared',
+  color: colorHex(e.color),
+  event: e,
+});
+const itemColor = (e) => e.color ?? EVENT_KINDS[e.kind].color;
+
 export function CalendarPage({ toast }) {
   const { state } = useDemo();
   const t = todayKey();
@@ -336,47 +366,104 @@ export function CalendarPage({ toast }) {
   const [y, m] = ym.split('-').map(Number);
   const first = new Date(y, m - 1, 1).getDay();
   const days = new Date(y, m, 0).getDate();
-  const all = useMemo(
+  const keyOf = (d) => `${ym}-${String(d).padStart(2, '0')}`;
+  const lastRowStart = Math.ceil((first + days) / 7) * 7 - 7; // 마지막 주 첫 칸 번호 (그 줄은 아래 선 없이)
+  const monthFrom = keyOf(1);
+  const monthTo = keyOf(days);
+  const soonTo = shiftDay(t, 6); // 다가오는 일정: 오늘부터 7일
+
+  // 구글 허락 화면에서 돌아왔을 때 (?google=connected 등) 결과를 알려 주고 주소에서 지운다
+  const [params, setParams] = useSearchParams();
+  const result = params.get('google');
+  useEffect(() => {
+    if (!result) return;
+    toast(CONNECT_RESULT[result] ?? CONNECT_RESULT.error);
+    setParams({}, { replace: true });
+  }, [result, toast, setParams]);
+
+  const month = useGoogleEvents(monthFrom, monthTo);
+  const soon = useGoogleEvents(t, soonTo);
+  const mineMonth = useMyEvents(monthFrom, monthTo);
+  const mineSoon = useMyEvents(t, soonTo);
+  const loadError = month.error ? `Google 일정: ${month.error}` : (mineMonth.error ?? soon.error);
+
+  const [dayOpen, setDayOpen] = useState(null); // 'YYYY-MM-DD'
+  const [editor, setEditor] = useState(null); // { event } 수정 | { date } 추가
+  const [viewing, setViewing] = useState(null); // 남이 공유한 일정 보기
+  const [guide, setGuide] = useState(false);
+  const [picker, setPicker] = useState(false); // 연도·월 휠
+
+  const demoItems = useMemo(
     () => [
       ...state.events,
-      ...state.bookings.map((b) => ({ id: `b${b.id}`, date: b.date, time: hh(b.start), title: `${b.title} (${MEETING_ROOMS.find((r) => r.id === b.room).name})`, kind: 'meeting' })),
+      ...state.bookings.map((b) => ({ id: `b${b.id}`, date: b.date, time: hh(b.start), end: hh(b.end), title: `${b.title} (${MEETING_ROOMS.find((r) => r.id === b.room).name})`, kind: 'meeting' })),
     ],
     [state.events, state.bookings],
   );
-  const byDay = (key) => all.filter((e) => e.date === key).sort((a, b) => a.time.localeCompare(b.time));
-  const keyOf = (d) => `${ym}-${String(d).padStart(2, '0')}`;
+  const all = [...spreadByDay(mineMonth.events, monthFrom, monthTo).map(toMineItem), ...demoItems, ...month.events.map(toGoogleItem)];
+  // 같은 날 안에서: 종일 먼저, 그다음 시각 순
+  const order = (a, b) => (a.time === '종일' ? -1 : 0) - (b.time === '종일' ? -1 : 0) || a.time.localeCompare(b.time);
+  const byDay = (key) => all.filter((e) => e.date === key).sort(order);
   const move = (n) => {
     const d = new Date(y, m - 1 + n, 1);
     setYm(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
   };
-  const upcoming = all.filter((e) => e.date >= t && e.date <= shiftDay(t, 14)).sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
+  const upcoming = [
+    ...spreadByDay(mineSoon.events, t, soonTo)
+      .filter((e) => e.day === e.date || e.day === t) // 여러 날 일정은 시작하는 날(이미 시작했으면 오늘)에만
+      .map(toMineItem),
+    ...demoItems.filter((e) => e.date >= t && e.date <= soonTo),
+    ...soon.events.map(toGoogleItem),
+  ].sort((a, b) => a.date.localeCompare(b.date) || order(a, b));
+
+  // 내 일정 → 수정 창, 남이 공유한 일정 → 보기 창
+  const openEvent = (e, ev) => {
+    ev.stopPropagation();
+    if (e.kind === 'mine') setEditor({ event: e.event });
+    else setViewing(e.event);
+  };
 
   return (
     <div className="tt-page">
-      <PageHead icon="📅" title="캘린더" sub="회의실 예약 · 공지 · 휴가 · 개인 일정을 한곳에. 예약·휴가 신청이 바로 여기에 보여요.">
-        <button type="button" onClick={() => toast('Google 캘린더 연동 (다음 단계 기능)')}>Google 연동</button>
-        <button type="button" onClick={() => toast('Outlook 연동 (다음 단계 기능)')}>Outlook 연동</button>
-      </PageHead>
+      <PageHead title="캘린더" proto={false} />
+      {loadError && <p className="form-error">{loadError}</p>}
+      {/* 맨 위 한 줄: [달 이동 · 색 설명 · 버튼], 그 아래 [달력 | 다가오는 일정] — 두 칸의 윗선이 맞는다 */}
       <div className="tt-cal-wrap">
-        <div>
+        <div className="tt-cal-top">
           <div className="tt-cal-nav">
-            <button type="button" onClick={() => move(-1)} aria-label="이전 달">‹</button>
-            <strong>
-              {y}년 {m}월
-            </strong>
-            <button type="button" onClick={() => move(1)} aria-label="다음 달">›</button>
-            <button type="button" onClick={() => setYm(t.slice(0, 7))}>오늘</button>
-            <span className="tt-cal-legend">
-              {Object.entries(EVENT_KINDS).map(([k, v]) => (
-                <span key={k}>
-                  <i style={{ background: v.color }} /> {v.label}
-                </span>
-              ))}
-            </span>
+            <div className="tt-month-wrap">
+              <button type="button" className="tt-month-btn" onClick={() => setPicker((v) => !v)} aria-expanded={picker} aria-haspopup="dialog">
+                {y}년 {m}월
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M6 9l6 6 6-6" />
+                </svg>
+              </button>
+              {picker && <MonthPicker value={ym} today={t} onPick={setYm} onClose={() => setPicker(false)} />}
+            </div>
           </div>
+        <div className="tt-cal-actions">
+          <GoogleConnect toast={toast} />
+          <button type="button" className="tt-iconbtn" onClick={() => setGuide(true)} aria-label="캘린더 사용법" data-tip="사용법">
+            <Icon name="help" size={20} />
+          </button>
+        </div>
+        </div>
           <div className="tt-cal">
-            {['일', '월', '화', '수', '목', '금', '토'].map((d) => (
-              <div key={d} className="tt-cal-dow">{d}</div>
+            {/* 달 넘기기: 달력 양옆에 흐릿한 화살표 (마우스를 올리면 진해짐) */}
+            <button type="button" className="tt-cal-side prev" onClick={() => move(-1)} aria-label="이전 달" title="이전 달">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M15 5l-7 7 7 7" />
+              </svg>
+            </button>
+            <button type="button" className="tt-cal-side next" onClick={() => move(1)} aria-label="다음 달" title="다음 달">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+            {['일', '월', '화', '수', '목', '금', '토'].map((d, i) => (
+              <div key={d} className={`tt-cal-dow ${i === 0 ? 'sun' : i === 6 ? 'sat' : ''}`}>
+                {d}
+              </div>
             ))}
             {Array.from({ length: first }, (_, i) => (
               <div key={`x${i}`} className="tt-cal-cell empty" />
@@ -384,39 +471,169 @@ export function CalendarPage({ toast }) {
             {Array.from({ length: days }, (_, i) => {
               const key = keyOf(i + 1);
               const evs = byDay(key);
+              const dow = (first + i) % 7;
               return (
-                <div key={key} className={`tt-cal-cell ${key === t ? 'today' : ''}`}>
+                <div
+                  key={key}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${dateLabel(key)} 열기`}
+                  className={`tt-cal-cell clickable ${key === t ? 'today' : ''} ${dow === 0 ? 'sun' : dow === 6 ? 'sat' : ''} ${first + i >= lastRowStart ? 'last' : ''}`}
+                  onClick={() => setDayOpen(key)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setDayOpen(key);
+                    }
+                  }}
+                >
                   <span className="tt-cal-day">{i + 1}</span>
-                  {evs.slice(0, 3).map((e) => (
-                    <span key={e.id} className="tt-cal-ev" style={{ '--c': EVENT_KINDS[e.kind].color }} title={`${e.time} ${e.title}`}>
-                      {e.title}
-                    </span>
+                  {evs.slice(0, 4).map((e) => (
+                    <EventChip key={e.id} e={e} className="tt-cal-ev" onOpen={openEvent} />
                   ))}
-                  {evs.length > 3 && <small className="muted">+{evs.length - 3}</small>}
+                  {evs.length > 4 && <small className="muted tt-cal-more">+{evs.length - 4}</small>}
                 </div>
               );
             })}
+            {Array.from({ length: (7 - ((first + days) % 7)) % 7 }, (_, i) => (
+              <div key={`y${i}`} className="tt-cal-cell empty last" />
+            ))}
           </div>
+        <div className="tt-cal-bottom">
+          <div className="tt-cal-legend">
+            {Object.entries(EVENT_KINDS).map(([k, v]) => (
+              <span key={k}>
+                <i style={{ background: v.color }} /> {v.label}
+              </span>
+            ))}
+          </div>
+          {/* 일정 추가: 달력 바로 아래 줄 오른쪽 동그란 버튼 (날짜 칸을 가리지 않게) */}
+          <button type="button" className="tt-fab" onClick={() => setEditor({ date: t })} aria-label="일정 추가" title="일정 추가">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
+          </button>
         </div>
         <aside className="tt-card tt-upcoming">
-          <h2>다가오는 일정 (2주)</h2>
-          <ul className="tt-list">
-            {upcoming.map((e) => (
-              <li key={e.id}>
-                <span className="tt-dot" style={{ background: EVENT_KINDS[e.kind].color }} />
-                <span>
-                  {e.title}
-                  <small className="muted">
-                    {' '}
-                    · {dateLabel(e.date)} {e.time}
-                  </small>
-                </span>
-              </li>
-            ))}
-          </ul>
+          <h2>다가오는 일정 <small className="muted">7일</small></h2>
+          <UpcomingPager
+            items={upcoming}
+            perPage={6}
+            empty="7일 안에 일정이 없어요"
+            renderItem={(e, i, list) => {
+              const body = (
+                <>
+                  <When time={e.time} end={e.end ?? (e.event && !e.event.allDay ? e.event.end : null)} />
+                  <span className="tt-dv-bar" style={{ '--c': itemColor(e) }} aria-hidden="true" />
+                  <span className="tt-dv-text">
+                    <strong>{e.title}</strong>
+                    <small>{dayLabel(e)}</small>
+                  </span>
+                </>
+              );
+              return (
+                <li key={e.id} className="tt-up-item">
+                  {/* 날짜가 바뀌는 곳(또는 페이지 첫 줄)에 "12. 3. 목" 머리글 */}
+                  {(i === 0 || list[i - 1].date !== e.date) && <span className={`tt-up-day ${e.date === t ? 'today' : ''}`}>{e.date === t ? `오늘 · ${dayTitle(e.date)}` : dayTitle(e.date)}</span>}
+                  {e.kind === 'mine' || e.kind === 'shared' ? (
+                    <button type="button" className="tt-dv-row" onClick={(ev) => openEvent(e, ev)}>
+                      {body}
+                    </button>
+                  ) : e.link ? (
+                    <a className="tt-dv-row" href={e.link} target="_blank" rel="noreferrer">
+                      {body}
+                    </a>
+                  ) : (
+                    <div className="tt-dv-row">{body}</div>
+                  )}
+                </li>
+              );
+            }}
+          />
         </aside>
       </div>
+
+      {dayOpen && (
+        <DayDialog
+          date={dayOpen}
+          items={byDay(dayOpen).map((e) => ({
+            ...e,
+            color: itemColor(e),
+            mine: e.kind === 'mine',
+            end: e.event ? (e.event.allDay ? null : e.event.end) : e.end,
+            label: [e.location, dayLabel(e)].filter(Boolean).join(' · '),
+          }))}
+          onAdd={() => {
+            setEditor({ date: dayOpen });
+            setDayOpen(null);
+          }}
+          onEdit={(event) => {
+            setEditor({ event });
+            setDayOpen(null);
+          }}
+          onView={(event) => {
+            setViewing(event);
+            setDayOpen(null);
+          }}
+          onClose={() => setDayOpen(null)}
+          toast={toast}
+        />
+      )}
+      {editor && <EventDialog event={editor.event} date={editor.date} onClose={() => setEditor(null)} toast={toast} />}
+      {viewing && <EventDetail event={viewing} onClose={() => setViewing(null)} />}
+      {guide && <CalendarGuide onClose={() => setGuide(false)} />}
     </div>
+  );
+}
+
+// 내 일정을 누구에게 공개했는지 한 줄로: "나만" / "직원 공유 · 정종환 외 3명" / "팀 공유 · 개발팀, 디자인팀 외 1팀" / "전체 공개"
+function shareSummary(ev) {
+  if (ev.visibility === 'people') {
+    const names = (ev.shareUsers ?? []).map((u) => u.nickname);
+    return `직원 공유 · ${names[0] ?? ''}${names.length > 1 ? ` 외 ${names.length - 1}명` : ''}`;
+  }
+  if (ev.visibility === 'teams') {
+    const teams = ev.shareTeams ?? [];
+    return `팀 공유 · ${teams.slice(0, 2).join(', ')}${teams.length > 2 ? ` 외 ${teams.length - 2}팀` : ''}`;
+  }
+  if (ev.visibility === 'all') return '전체 공개';
+  return visibilityLabel('private');
+}
+
+// 그날 창의 오른쪽 작은 글씨: 내 일정(공개 범위) / 공유한 사람 / 구글 / 시연
+function dayLabel(e) {
+  if (e.kind === 'mine') return shareSummary(e.event);
+  if (e.kind === 'shared') return `${sharedLabel(e.event.visibility)}${e.event.owner.department ? ` · ${e.event.owner.department}` : ''}`;
+  return `${EVENT_KINDS[e.kind].label}${e.kind === 'google' ? '' : ' (시연)'}`;
+}
+
+// 달력 칸 안의 일정 한 줄. 내 일정은 누르면 수정 창, 구글 일정은 구글 캘린더에서 열림
+function EventChip({ e, className, onOpen }) {
+  const style = { '--c': itemColor(e) };
+  const title = `${e.time} ${e.title}`;
+  if (e.kind === 'mine' || e.kind === 'shared') {
+    return (
+      <button type="button" className={`${className} ${e.kind}`} style={style} title={e.kind === 'mine' ? `${title} (눌러서 수정)` : title} onClick={(ev) => onOpen(e, ev)}>
+        {e.time !== '종일' && <b>{e.time}</b>} {e.title}
+        {e.kind === 'mine' && (
+          <span className="tt-chip-edit">
+            <Icon name="pencil" size={11} />
+          </span>
+        )}
+      </button>
+    );
+  }
+  if (e.link) {
+    return (
+      <a className={className} style={style} title={title} href={e.link} target="_blank" rel="noreferrer" onClick={(ev) => ev.stopPropagation()}>
+        {e.title}
+      </a>
+    );
+  }
+  return (
+    <span className={className} style={style} title={title}>
+      {e.title}
+    </span>
   );
 }
 

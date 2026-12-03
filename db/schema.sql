@@ -189,6 +189,65 @@ CREATE TABLE file_chunks (
   FULLTEXT KEY ft_chunk (content) WITH PARSER ngram
 );
 
+-- 구글 캘린더 연동 (012): 사람마다 연결한 구글 계정 하나, refresh_token 은 서버에서 잠근 값
+CREATE TABLE google_accounts (
+  user_id        INT PRIMARY KEY,
+  google_email   VARCHAR(255) NULL,
+  refresh_token  TEXT NOT NULL,
+  scope          VARCHAR(500) NOT NULL,
+  connected_at   DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 구글 캘린더 주소로 연결 (013): iCal 비공개 주소, 서버에서 잠근 값
+CREATE TABLE calendar_feeds (
+  user_id       INT PRIMARY KEY,
+  url           TEXT NOT NULL,
+  connected_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 캘린더 (014): 내 일정
+CREATE TABLE calendar_events (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  user_id     INT NOT NULL,
+  title       VARCHAR(100) NOT NULL,
+  start_date  DATE NOT NULL,
+  end_date    DATE NOT NULL,
+  all_day     BOOLEAN NOT NULL DEFAULT TRUE,
+  start_time  CHAR(5) NULL,
+  end_time    CHAR(5) NULL,
+  color       VARCHAR(10) NOT NULL DEFAULT 'blue',
+  memo        VARCHAR(500) NOT NULL DEFAULT '',
+  visibility  VARCHAR(10) NOT NULL DEFAULT 'private',
+  created_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at  DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  KEY idx_cal_user_range (user_id, start_date, end_date),
+  KEY idx_cal_shared_range (visibility, start_date, end_date)
+);
+
+-- 캘린더 공개 범위 "직원 선택": 이 일정을 볼 수 있는 직원
+CREATE TABLE calendar_event_users (
+  event_id  INT NOT NULL,
+  user_id   INT NOT NULL,
+  PRIMARY KEY (event_id, user_id),
+  KEY idx_ceu_user (user_id),
+  FOREIGN KEY (event_id) REFERENCES calendar_events(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+-- 캘린더 공개 범위 "팀 선택": 이 일정을 볼 수 있는 팀(부서). 부서 이름이 바뀌면 같이 바뀌고, 부서가 없어지면 빠짐
+CREATE TABLE calendar_event_departments (
+  event_id    INT NOT NULL,
+  department  VARCHAR(50) NOT NULL,
+  PRIMARY KEY (event_id, department),
+  KEY idx_ced_department (department),
+  FOREIGN KEY (event_id) REFERENCES calendar_events(id) ON DELETE CASCADE,
+  FOREIGN KEY (department) REFERENCES departments(name) ON UPDATE CASCADE ON DELETE CASCADE
+);
+
+
 CREATE TABLE schema_migrations (
   version     VARCHAR(20) PRIMARY KEY,
   name        VARCHAR(255) NOT NULL,
@@ -199,4 +258,7 @@ INSERT INTO schema_migrations (version, name) VALUES
   ('008', '008_프로필_사진.sql'),
   ('009', '009_부서목록_공유드라이브.sql'),
   ('010', '010_폴더_권한.sql'),
-  ('011', '011_봇.sql');
+  ('011', '011_봇.sql'),
+  ('012', '012_구글_캘린더.sql'),
+  ('013', '013_구글_캘린더_주소.sql'),
+  ('014', '014_캘린더_내일정.sql');

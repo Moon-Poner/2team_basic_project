@@ -120,3 +120,47 @@
 - 답: 찾은 조각 최대 6개 + 질문을 Claude 에게 (`server/.env` 의 `ANTHROPIC_API_KEY`, `BOT_MODEL`, `BOT_EFFORT`). 문서에 없는 내용은 "찾지 못했어요". 출처는 Claude 인용(citations)으로 실제 쓴 문서만
 - 키가 없으면 AI 없이 찾은 문서 앞부분만 보여 줌
 - 사람마다 10분에 20번, 한 번에 하나씩. 외부 전송: 질문과 찾은 조각만 Anthropic 으로 감
+
+## 구글 캘린더 연동 API (`/api/google`, 콜백 말고는 모두 로그인 필요)
+사람마다 **자기 구글 캘린더**를 연결해요. 연결 방법 두 가지:
+
+| 방법 | 조건 | 할 수 있는 것 |
+|---|---|---|
+| ① **주소로 연결** (ical) | 언제나 (설정 필요 없음) | 내 구글 일정 **보기**. TeamTalk 일정은 "Google 캘린더에 추가" 링크(구글 화면에서 본인이 저장) |
+| ② **구글 계정으로 연결** (oauth) | 서버 `.env` 에 `GOOGLE_CLIENT_ID`·`GOOGLE_CLIENT_SECRET` 이 있을 때만. 없으면 화면에 "현재 이용 불가" | 보기 + 회의실 예약·휴가를 **바로 추가** |
+
+둘 다 연결돼 있으면 ② 를 써요.
+
+| 요청 | 하는 일 | 응답 |
+|---|---|---|
+| `GET /api/google/status` | 연결 상태 | `{ configured, connected, mode: 'oauth'·'ical'·null, canAdd, email, connectedAt }` |
+| `PUT /api/google/ical` | ① 주소로 연결 `{ url }` (한 번 받아 읽어 보고 저장) | `{ ok: true }` |
+| `GET /api/google/auth-url` | ② 구글 허락 화면 주소 (설정 없으면 503) | `{ url }` |
+| `GET /api/google/callback?code&state` | ② 구글이 돌려보내는 곳 (로그인 표 없음, `state` 로 사람 확인) | `/w/calendar?google=connected·denied·scope·expired·error` 로 이동 |
+| `DELETE /api/google` | 연결 끊기 (두 방법 모두, ② 는 구글 쪽 허락도 취소) | `{ ok: true }` |
+| `GET /api/google/events?from=YYYY-MM-DD&to=YYYY-MM-DD` | 내 일정 (최대 62일) | `{ mode, events: [{ id, date, time('HH:MM'·'종일'), end, title, location, link, allDay, fromTeamTalk }] }` |
+| `POST /api/google/events` | ② 만: 일정 추가 `{ title, date, allDay, endDate }` 또는 `{ title, date, start, end }` (+ `location`, `description`) | `201 { event }` |
+
+- 오류는 `{ message, code }`. `google_reconnect`(409) 다시 연결 / `google_not_connected`(409) / `google_not_configured`(503, ② 설정 없음) / `feed_not_found`·`feed_invalid`(400, 주소 문제) / `google_unreachable`(502)
+- ① 주소: `https://calendar.google.com/calendar/ical/…/private-…/basic.ics` 모양만 받아요 (서버가 그 주소로 요청을 보내므로 다른 주소는 거절 — SSRF 막기). 넘겨주기 안 따라감, 5MB 까지, 5분 동안 다시 받지 않음. 반복 일정·빠진 날·바뀐 회차는 `node-ical` 로 펼쳐요
+- ① 주소는 아는 사람 누구나 그 캘린더를 볼 수 있는 값이라 `calendar_feeds` 표에 **잠가서** 저장하고 화면으로 돌려주지 않아요
+- ② 허락 범위: `openid email` + `calendar.events` (일정 보기·추가만). refresh token 은 `google_accounts` 표에 잠가서(AES-256-GCM, 열쇠는 `GOOGLE_TOKEN_KEY` 또는 `JWT_SECRET` 에서 만듦), access token 은 서버 메모리에만
+- ② `state` 는 로그인 표와 다른 열쇠로 서명 (10분). 주소창에 남아도 로그인 표로 쓸 수 없음
+- ② 구글 앱이 "테스트" 상태면 콘솔에 등록한 **테스트 사용자**만 연결할 수 있고 **7일 뒤 만료**돼요
+
+## 캘린더 API (`/api/calendar`, 모두 로그인 필요)
+| 요청 | 하는 일 | 응답 |
+|---|---|---|
+| `GET /api/calendar/events?from=YYYY-MM-DD&to=YYYY-MM-DD` | 그 기간에 걸친 일정 (최대 62일): 내 일정 + 나에게 공개된 남의 일정 | `{ events: [{ id, title, date, endDate, allDay, start, end, color, memo, visibility, owner: { id, nickname, department }, mine, updatedAt, (내 일정만) shareUsers: [{ id, nickname, department }], shareTeams: [부서 이름] }] }` |
+| `POST /api/calendar/events` | 일정 추가 | `201 { event }` |
+| `PATCH /api/calendar/events/:id` | 일정 수정 (전체를 다시 보냄) | `{ event }` |
+| `DELETE /api/calendar/events/:id` | 일정 삭제 | `{ ok: true }` |
+
+- 일정 보내는 값: `{ title(1~100자), date, allDay, endDate(종일, 포함·최대 1년) | start·end('HH:MM', 하루 안), color, memo(500자), visibility, shareUsers?, shareTeams? }`
+- 공개 범위 `visibility`: `private`(나만, 기본) / `people`(고른 직원, `shareUsers: [id]` 1~50명, 나 자신·봇 제외) / `teams`(고른 팀에 **지금** 속한 사람, `shareTeams: [부서 이름]` 1~20개) / `all`(전체). 표: `calendar_event_users`·`calendar_event_departments`
+- 남의 일정은 `mine: false` 로 오고 화면에서 보기만 돼요. 누구에게 공개했는지(`shareUsers`·`shareTeams`)는 만든 사람에게만 보내요
+- 색: `red orange yellow green teal sky blue purple pink brown gray` 중 하나 (기본 blue). 목록은 서버 `modules/calendar/calendar.rules.js` 와 화면 `calendar/calendarOptions.js` 에 같이 있음 (바꿀 때 둘 다)
+- 고치기·지우기는 공개 범위와 상관없이 **만든 사람만** (남의 일정은 404). 한 사람당 일정 5000개까지
+- 실시간: 바뀌면 볼 수 있는 사람들에게 소켓 `calendar:changed` → 새로고침 없이 반영 ([소켓 이벤트](소켓-이벤트.md)). 구글 주소 연결 일정은 서버가 5분마다 다시 받음
+- 화면: 캘린더에서 날짜 칸을 누르면 그날 창(그날 일정 · 추가), 내 일정을 누르면 수정 창(삭제는 한 번 더 확인). 남의 공유 일정은 "이름 · 제목"으로 연하게. 홈 "오늘 일정"에도 보임. 새 일정 창에서 "내 Google 캘린더에도 추가" (구글 계정 연결이면 바로, 주소 연결이면 저장 뒤 추가 링크)
+- **AI 봇에서 쓰기**: 실제 처리는 `modules/calendar/calendar.service.js` 의 `listEvents / getEvent / createEvent / updateEvent / deleteEvent(userId, …)`. REST 와 같은 함수라 봇 도구(tool)로 그대로 연결하면 돼요. `userId` 는 **질문한 사람**으로 넘겨서 봇도 그 사람이 볼 수 있는 일정만 보고 그 사람 일정만 고치게 하고, 수정·삭제는 봇이 바로 하지 말고 "확인 카드 → 사람이 누르면 실행"으로
