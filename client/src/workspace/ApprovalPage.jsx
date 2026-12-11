@@ -111,6 +111,16 @@ export default function ApprovalPage({ rooms, toast }) {
   };
   const { doc: sel, error: selError } = useApprovalDoc(docId);
 
+  // 결재함 바꾸기 (누르기 · 저장 · 회수 · 링크로 열기 모두): 첫 페이지 + 머리줄 걸러내기 풀기 (함마다 사람 · 상태가 달라서)
+  // 아래 ?doc= 맞추기가 그리는 중에 부르므로 그보다 먼저 만들어 둔다 (뒤에 두면 'goBox' 초기화 전 접근 오류로 화면이 멈춤)
+  const goBox = (key) => {
+    setBox(key);
+    setAnchor(0);
+    setDrafter('');
+    setApprover('');
+    setStatuses([]);
+  };
+
   // 카드·홈에서 ?doc= 로 들어오면 그 문서가 있는 결재함으로 (문서를 받은 뒤 한 번만 맞춘다. 목록에서 누른 문서는 건너뜀)
   const [opened, setOpened] = useState(null);
   if (docId && sel?.id === docId && opened !== docId) {
@@ -138,14 +148,6 @@ export default function ApprovalPage({ rooms, toast }) {
     resetDecision();
     if (location.state?.apDoc) navigate(-1);
     else setParams({}, { replace: true });
-  };
-  // 결재함 바꾸기 (누르기 · 저장 · 회수 · 링크로 열기 모두): 첫 페이지 + 머리줄 걸러내기 풀기 (함마다 사람 · 상태가 달라서)
-  const goBox = (key) => {
-    setBox(key);
-    setAnchor(0);
-    setDrafter('');
-    setApprover('');
-    setStatuses([]);
   };
   const changeBox = (key) => {
     goBox(key);
