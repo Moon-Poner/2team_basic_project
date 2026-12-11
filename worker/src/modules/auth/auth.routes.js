@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
-import { createUser, checkLogin, signToken } from './auth.service.js';
+import { createUser, checkLogin, signToken, startSession } from './auth.service.js';
+import { getIo } from '../../realtime/io.js';
 import { requireAuth } from '../../middleware/requireAuth.js';
 import { checkProfile, cleanContact, isUnknownDepartment, UNKNOWN_DEPARTMENT } from '../users/users.rules.js';
 import { createLimiter, tooMany, clientIp } from '../../lib/rateLimit.js';
@@ -46,7 +47,7 @@ router.post('/signup', async (c) => {
       department: b.department?.trim(),
       contact,
     });
-    return c.json({ token: await signToken(user), user }, 201);
+    return c.json({ token: await issueLogin(user), user }, 201);
   } catch (err) {
     const dupEmail = emailDuplicateMessage(err); // 같은 순간 같은 메일로 두 명이 가입한 경우
     if (dupEmail) return c.json({ message: dupEmail }, 409);
@@ -55,6 +56,16 @@ router.post('/signup', async (c) => {
     throw err;
   }
 });
+
+// 로그인 성공 처리 (회원가입 직후 자동 로그인도 같음) → 토큰
+// 중복 로그인 막기 (0015, 2026-12-11): 세션 값을 새로 만들어 저장하고 토큰에 넣는다 → 다른 곳의 예전 토큰은 그 순간부터 401.
+// 그리고 그 사람의 소켓들에 account:session-replaced { sid } 를 보내서, 다른 곳에 열려 있는 화면이 다음 요청을 기다리지 않고 바로 로그아웃되게.
+//   (실시간 서버는 이 이벤트를 받으면 sid 가 다른 소켓을 끊는다 — Realtime.broadcast. 방금 로그인한 쪽은 sid 가 같아서 무시)
+async function issueLogin(user) {
+  const sid = await startSession(user.id);
+  getIo().to(`user:${user.id}`).emit('account:session-replaced', { sid });
+  return signToken(user, sid);
+}
 
 // POST /api/auth/login  { username, password } → { token, user }
 router.post('/login', async (c) => {
@@ -74,7 +85,7 @@ router.post('/login', async (c) => {
   // 비밀번호 찾기 요청을 해 둔 사람이 로그인에 성공했으면 그 요청은 취소 (관리자 목록에서 빠짐).
   // 취소에 실패해도 로그인은 그대로 되게 (요청이 목록에 남을 뿐)
   await cancelResetRequestOnLogin(user.id).catch((err) => console.error('비밀번호 찾기 요청 취소 실패', err));
-  return c.json({ token: await signToken(user), user });
+  return c.json({ token: await issueLogin(user), user });
 });
 
 // 아이디 찾기·비밀번호 찾기 공통: 횟수 제한 (맞든 틀리든 한 번으로 셈)

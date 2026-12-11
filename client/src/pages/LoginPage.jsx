@@ -5,7 +5,7 @@ import Logo from '../components/common/Logo.jsx';
 import { FloatField, FormError, PasswordInput } from '../components/auth/AuthFields.jsx';
 
 export default function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, login, logoutNotice } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const [form, setForm] = useState({ username: '', password: '' });
@@ -45,6 +45,12 @@ export default function LoginPage() {
         <Logo size={44} className="auth-logo" />
       </h1>
       <form className="auth-form" onSubmit={onSubmit} noValidate>
+        {/* 1시간 동안 동작이 없어서 로그아웃됐을 때 안내 (AuthContext, 2026-12-11). 다시 로그인하면 사라짐 */}
+        {logoutNotice && (
+          <p className="auth-notice" role="status">
+            {logoutNotice}
+          </p>
+        )}
         {/* "아이디"·"비밀번호"는 칸 안에 있다가 누르거나 글자를 넣으면 테두리 위로 올라감 (FloatField, 2026-12-09).
             처음 화면에서 "아이디"가 칸 안에 보이도록 자동 커서(autoFocus)는 뺐다 — 있으면 들어오자마자 이름표가 올라가 버림 */}
         <FloatField id="login-username" label="아이디" filled={Boolean(form.username)}>

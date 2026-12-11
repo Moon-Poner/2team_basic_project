@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers';
 import { runWith } from '../env.js';
-import { verifyToken, findUserById } from '../modules/auth/auth.service.js';
+import { verifyToken, findUserById, findAuthUser, sessionMatches } from '../modules/auth/auth.service.js';
 import { randomHex } from '../lib/crypto.js';
 import { registerChatHandlers } from './chat.handlers.js';
 import { getIo } from './io.js';
@@ -75,16 +75,20 @@ export class Realtime extends DurableObject {
   }
 
   async authenticate(ws, att, token) {
-    let userId;
+    let claims;
     try {
-      userId = await verifyToken(token);
+      claims = await verifyToken(token);
     } catch {
       return this.fail(ws, 'unauthorized');
     }
     try {
-      const user = await findUserById(userId);
-      if (!user) return this.fail(ws, 'unauthorized');
-      ws.serializeAttachment({ ...att, userId: user.id, rooms: [] });
+      const found = await findAuthUser(claims.userId);
+      if (!found) return this.fail(ws, 'unauthorized');
+      // 중복 로그인 (0015): 다른 곳에서 새로 로그인해서 무효가 된 토큰이면 거절 → 화면이 "다른 곳에서 로그인" 안내 후 로그아웃
+      if (!sessionMatches(found.sessionId, claims.sid)) return this.fail(ws, 'session_replaced');
+      const { user } = found;
+      // tokenSid: 이 소켓이 어느 로그인(세션)으로 붙었는지 → 새 로그인 때 예전 세션 소켓만 골라 끊는다 (broadcast 참고)
+      ws.serializeAttachment({ ...att, userId: user.id, tokenSid: claims.sid, rooms: [] });
       send(ws, { t: 'hello', sid: att.sid, message: `${user.nickname}님 소켓 연결 성공` });
     } catch (err) {
       console.error('[realtime] 로그인 확인 실패', err);
@@ -95,7 +99,7 @@ export class Realtime extends DurableObject {
   fail(ws, message) {
     send(ws, { t: 'connect_error', message });
     try {
-      ws.close(message === 'unauthorized' ? 4001 : 1011, message);
+      ws.close(message === 'unauthorized' || message === 'session_replaced' ? 4001 : 1011, message);
     } catch {
       // 이미 닫힘
     }
@@ -158,10 +162,22 @@ export class Realtime extends DurableObject {
         else if (kind === 'room') rooms.add(Number(n));
       }
     }
+    // 중복 로그인 (0015): 새로 로그인하면 그 사람에게 account:session-replaced { sid } 가 온다.
+    // 예전 세션(tokenSid 가 다른) 소켓은 이벤트를 보낸 뒤 끊는다 → 화면이 무시하더라도 더는 실시간 메시지를 못 받게.
+    // 방금 로그인한 세션의 소켓(tokenSid 같음)은 그대로
+    const replacedSid = event === 'account:session-replaced' ? data?.sid : null;
     let sent = 0;
     for (const ws of this.ctx.getWebSockets()) {
       const att = ws.deserializeAttachment();
       if (!att?.userId) continue; // 로그인 확인 전 소켓에는 보내지 않음
+      if (replacedSid) {
+        if (users.has(att.userId) && att.tokenSid !== replacedSid) {
+          send(ws, { t: 'event', e: event, d: data });
+          this.fail(ws, 'session_replaced');
+          sent += 1;
+        }
+        continue;
+      }
       if (all || users.has(att.userId) || att.rooms?.some((r) => rooms.has(r))) {
         try {
           ws.send(frame);

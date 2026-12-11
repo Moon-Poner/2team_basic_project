@@ -3,13 +3,14 @@
 - 주소 앞부분: `/api` (화면에서는 `api('/auth/login', …)`처럼 `/api` 뒤만 쓴다)
 - 로그인이 필요한 API는 헤더 `Authorization: Bearer <토큰>`
 - 오류 응답은 모두 `{ "message": "사람이 읽는 설명" }`
+- **한 사람은 한 곳에서만 로그인** (2026-12-11, 0015): 로그인·회원가입 때 `users.session_id` 를 새로 만들고 토큰에도 `sid` 로 넣는다. 로그인이 필요한 모든 API 는 둘이 다르면 `401 { code: 'SESSION_REPLACED' }` (다른 곳에서 새로 로그인함 → 화면은 "다른 곳에서 로그인해서 로그아웃되었어요." 안내와 함께 로그아웃). `session_id` 가 비어 있는 사람(기능 생긴 뒤 아직 로그인 안 함)은 예전 토큰도 통과
 
 | 메서드 | 주소 | 로그인 | 보내는 값 | 받는 값 | 오류 |
 |---|---|---|---|---|---|
 | GET | `/api/health` | — | — | `{ ok, db, rooms, time }` | 503 `{ ok: false, db: false, message }` (오류 내용은 서버 로그에만) |
-| POST | `/api/auth/signup` | — | `{ username, password, nickname, department?, workEmail, officePhone, googleEmail?, mobilePhone? }` (회사 메일·사내 전화번호 필수) | `201 { token, user }` | 400 입력 규칙, 409 아이디 중복 · 남이 쓰는 회사 메일·구글 메일 |
-| POST | `/api/auth/login` | — | `{ username, password }` | `{ token, user }` | 401 아이디·비밀번호 틀림 |
-| GET | `/api/auth/me` | ✅ | — | `{ user }` | 401 토큰 없음·만료 (화면은 401 일 때만 로그아웃, 500·네트워크 오류면 3초 뒤 다시 시도) |
+| POST | `/api/auth/signup` | — | `{ username, password, nickname, department?, workEmail, officePhone, googleEmail?, mobilePhone? }` (회사 메일·사내 전화번호 필수) | `201 { token, user }` (로그인과 같이 새 세션) | 400 입력 규칙, 409 아이디 중복 · 남이 쓰는 회사 메일·구글 메일 |
+| POST | `/api/auth/login` | — | `{ username, password }` | `{ token, user }` 새 세션 → 다른 곳의 예전 토큰은 무효 + 그 사람 소켓에 `account:session-replaced` | 401 아이디·비밀번호 틀림 |
+| GET | `/api/auth/me` | ✅ | — | `{ user }` | 401 토큰 없음·만료 · `SESSION_REPLACED` (화면은 401 일 때만 로그아웃, 500·네트워크 오류면 3초 뒤 다시 시도) |
 | POST | `/api/auth/find-id` | — | `{ nickname, workEmail }` | `{ username: "te**1" }` 아이디 일부를 가려서 (앞 2글자 + 끝 1글자) | 400 빈 칸, 404 맞는 계정 없음, 429 같은 곳에서 15분에 10번 넘게 (비밀번호 찾기와 같이 셈) |
 | POST | `/api/auth/password-reset` | — | `{ username, workEmail }` | `{ ok: true }` 관리자에게 요청 남김 (한 사람당 처리 안 한 요청 하나) + 관리자에게 소켓 `admin:resets`. 그 사람이 발급 전에 원래 비밀번호로 **로그인에 성공하면 요청은 자동 취소** (`resolved_by` = 본인 번호) | 400 빈 칸, 404 맞는 계정 없음, 429 |
 | GET | `/api/users` | ✅ | — | `{ users: [{ id, nickname, department, role, position, title, avatarUrl, officePhone, workEmail }] }` (권한 줄 사람 고르기 · 조직도 표용. 공개 정보 + 업무 연락처(내선 · 회사 메일), 아래 `/:userId` 와 같은 기준) | — |

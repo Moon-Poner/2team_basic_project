@@ -1,6 +1,6 @@
 import { getEnv, getStore } from '../../env.js';
 import { getIo } from '../../realtime/io.js';
-import { signToken } from '../auth/auth.service.js';
+import { signToken, currentSessionId } from '../auth/auth.service.js';
 
 // 봇 도구가 기존 기능을 "요청한 사람으로" 그대로 쓰는 곳.
 // 같은 일을 새로 짜지 않고 기존 REST API·소켓 처리 코드를 부르므로
@@ -18,7 +18,8 @@ export async function apiAs(user, method, path, body) {
   const { default: worker } = await import('../../index.js'); // index.js → … → 봇 순환을 피하려고 부를 때 가져옴
   const store = getStore();
   const ctx = { waitUntil: (p) => store?.ctx?.waitUntil?.(p), passThroughOnException() {} };
-  const headers = { Authorization: `Bearer ${await signToken(user)}` };
+  // 중복 로그인 확인(0015)에 걸리지 않게 그 사람의 지금 세션 값으로 만든다
+  const headers = { Authorization: `Bearer ${await signToken(user, await currentSessionId(user.id))}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const res = await worker.fetch(
     new Request(`https://teamtalk.internal/api${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }),

@@ -714,6 +714,11 @@ button:not(:disabled):not(.tt-nav):not(.tt-group-toggle):not(.og-person):not(.pe
 .invite-person .person-text { display: flex; flex-direction: column; min-width: 0; }
 .invite-person input { width: 16px; height: 16px; accent-color: var(--primary); margin: 0; }
 .invite-picked { margin: 0; font-size: 13px; color: var(--text-2); }
+/* 새 1:1 대화 창 (NewDirectDialog): 초대 창과 같은 줄 모양인데 체크박스 대신 줄 전체가 버튼 → 누르면 바로 대화방으로 */
+.direct-pick-person { width: 100%; border: none; background: transparent; font: inherit; color: inherit; text-align: left; }
+.direct-pick-person:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.direct-pick-person:disabled { cursor: default; opacity: 0.6; }
+.direct-pick-busy { margin-left: auto; font-size: 13px; }
 
 /* ── 로그인·회원가입·계정 찾기·비밀번호 바꾸기 손질 (2026-12-09 포너) ── */
 /* 부서 고르기 칸: 다른 입력칸과 같은 글자 굵기·높이, 누르면 같은 보라 테두리 (예전엔 굵고 커 보이고 테두리가 없었음) */
@@ -734,6 +739,7 @@ button:not(:disabled):not(.tt-nav):not(.tt-group-toggle):not(.og-person):not(.pe
 .auth-form .pw-toggle:active { background: #e8ebf0; }
 .auth-form .pw-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 0; }
 /* 위쪽 안내 한 줄 · 아이디/비밀번호 찾기 링크 줄 */
+.auth-notice { margin: 0; padding: 11px 14px; border-radius: 8px; background: var(--primary-soft); color: var(--text); font-size: 14px; line-height: 1.55; } /* 로그인 화면 안내 (1시간 동작 없음 로그아웃) */
 .auth-note { margin: 0 0 2px; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .auth-note small { font-size: inherit; }
 /* 긴 설명은 한 문장씩 줄로 (가운뎃점 목록) */

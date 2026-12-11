@@ -120,7 +120,8 @@ class RealtimeSocket extends Emitter {
       if (done) done(null, msg.d);
     } else if (msg.t === 'connect_error') {
       // unauthorized 는 다시 연결해도 소용없으니 멈춘다 (화면이 로그아웃 처리)
-      if (msg.message === 'unauthorized') this.active = false;
+      // session_replaced(다른 곳에서 새로 로그인)도 마찬가지
+      if (msg.message === 'unauthorized' || msg.message === 'session_replaced') this.active = false;
       this.fire('connect_error', new Error(msg.message));
     }
   }
