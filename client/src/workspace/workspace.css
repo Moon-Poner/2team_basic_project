@@ -231,9 +231,9 @@ a.tt-todo-link:focus-visible { outline: 2px solid var(--primary); outline-offset
 .tt-todo-kind.notice { --dot: #f59e0b; }
 .tt-todo-kind.notice.must { --dot: #e11d48; color: #be123c; }
 .tt-todo-kind.event { --dot: #22c55e; }
-/* 숫자 줄: 높이 48px (색은 팀원과 상의 후 — 그전까지 지금 색) */
+/* 숫자 줄: 높이 48px (색은 팀원과 상의 후 — 그전까지 지금 색). 숫자 옆 글자는 왼쪽 · 세로 가운데 (2026-12-11) */
 .tt-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-.tt-stat { display: flex; flex-direction: row; align-items: baseline; gap: 8px; box-sizing: border-box; height: 48px; padding: 12px 16px; border-radius: 12px; color: var(--text); border: 1px solid var(--border); background: var(--surface); }
+.tt-stat { display: flex; flex-direction: row; align-items: center; gap: 8px; box-sizing: border-box; height: 48px; padding: 12px 16px; border-radius: 12px; color: var(--text); border: 1px solid var(--border); background: var(--surface); }
 .tt-stat strong { font-size: 22px; line-height: 1; }
 .tt-stat span { font-size: 13px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 아래 2단: 오늘 일정(넓게) | 대화 · 결재 · 공지 */
