@@ -251,7 +251,7 @@ export default function ReportPage({ rooms: chatRooms, toast }) {
                               </span>
                               <span className="rp-member-name">
                                 {m.nickname}
-                                {m.position === '팀장' && <em>팀장</em>}
+                                {m.position === '팀장' && <em>{m.title ?? '팀장'}</em>}
                                 {m.me && <em className="me">나</em>}
                               </span>
                               <span className={`rp-pill ${st}`}>{STATUS[st]}</span>

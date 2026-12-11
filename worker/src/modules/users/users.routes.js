@@ -18,12 +18,13 @@ router.use(requireAuth);
 // 프로필이 바뀌면 접속한 모두에게 → 다른 사람 화면의 이름·사진도 바로 바뀜
 const announce = (user) => getIo().emit('user:updated', publicProfile(user));
 
-// GET /api/users → { users: [{ id, nickname, department, role, position, avatarUrl }] }
+// GET /api/users → { users: [{ id, nickname, department, role, position, avatarUrl, officePhone, workEmail }] }
+// 조직도 표에 쓰려고 사내 전화번호(내선) · 회사 메일도 같이 준다 (아래 /:userId 와 같은 기준 — 같은 회사 사람이 연락할 때 쓰는 업무 연락처)
 router.get('/', async (c) => {
   const [rows] = await pool.query(
-    "SELECT id, nickname, department, role, position, avatar_url AS avatarUrl FROM users WHERE role <> 'bot' ORDER BY department IS NULL, department, nickname",
+    "SELECT id, nickname, department, role, position, title, avatar_url AS avatarUrl, office_phone AS officePhone, work_email AS workEmail FROM users WHERE role <> 'bot' ORDER BY department IS NULL, department, nickname",
   );
-  return c.json({ users: rows.map(publicProfile) });
+  return c.json({ users: rows.map((r) => ({ ...publicProfile(r), officePhone: r.officePhone ?? null, workEmail: r.workEmail ?? null })) });
 });
 
 // GET /api/users/:userId → { user: { id, nickname, department, role, avatarUrl, officePhone, workEmail } }
@@ -32,7 +33,7 @@ router.get('/', async (c) => {
 // 로그인 아이디·구글 메일·핸드폰은 지금처럼 본인에게만 (0005_user_contact.sql 설명). 봇·없는 사람은 404
 router.get('/:userId{[0-9]+}', async (c) => {
   const [rows] = await pool.query(
-    "SELECT id, nickname, department, role, avatar_url AS avatarUrl, office_phone AS officePhone, work_email AS workEmail FROM users WHERE id = ? AND role <> 'bot'",
+    "SELECT id, nickname, department, role, position, title, avatar_url AS avatarUrl, office_phone AS officePhone, work_email AS workEmail FROM users WHERE id = ? AND role <> 'bot'",
     [Number(c.req.param('userId'))],
   );
   if (!rows[0]) return c.json({ message: '없는 사용자예요.' }, 404);

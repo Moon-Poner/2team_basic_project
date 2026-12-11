@@ -21,7 +21,8 @@ import { FileIcon, Glyph } from '../components/drive/DriveIcon.jsx';
 import { displayName } from '../lib/fileKind.js';
 import FileViewer from '../editors/FileViewer.jsx';
 import { TRASH_TAB, fileTab, useEditorLayout } from '../editors/useEditorLayout.js';
-import { MOD, SAVE, SPLIT_DOWN, SPLIT_RIGHT } from '../editors/shortcuts.js';
+import { MOD, SAVE, SPLIT_RIGHT, TAB_JUMP, TAB_NEXT } from '../editors/shortcuts.js';
+import ShortcutsDialog, { Keys } from '../editors/ShortcutsDialog.jsx';
 
 // 공유 드라이브 (VS Code 처럼): 왼쪽 = 폴더·파일 탐색기, 가운데 = 연 파일 (탭, 나란히 나누기)
 // 주소: /drive (맨 위) · /drive/:folderId (고른 폴더) · ?file=ID (그 파일 열기) · /drive/trash (휴지통 탭 열기)
@@ -69,6 +70,7 @@ export default function DrivePage({ trash = false }) {
   const [dirtyKeys, setDirtyKeys] = useState(() => new Set()); // 저장 안 한 탭 key ('f12' …)
   const [menu, setMenu] = useState(null); // { anchor, item }
   const [dialog, setDialog] = useState(null);
+  const [showKeys, setShowKeys] = useState(false); // 단축키 보기 창 (⌨ 버튼 · ? 키)
   const [upload, setUpload] = useState(null); // { count, progress }
   const [drawer, setDrawer] = useState(false); // 휴대폰: 파일을 연 상태에서 탐색기 열기
   const fileInputRef = useRef(null);
@@ -413,7 +415,7 @@ export default function DrivePage({ trash = false }) {
   const canNewFolder = selectedFolderId === null ? canCreateRoot : folderRank(selectedFolderId) >= 2;
   const lostFolder = Boolean(tree && selectedFolderId && !selectedFolder); // 주소의 폴더가 없거나 볼 수 없음
 
-  // 연 파일이 없을 때: 회색 바탕에 흐린 아이콘 + 단축키 몇 개 (VS Code 빈 편집기처럼, Keys 는 파일 맨 아래)
+  // 연 파일이 없을 때: 회색 바탕에 흐린 아이콘 + 단축키 몇 개 (VS Code 빈 편집기처럼) + 모두 보기 (ShortcutsDialog)
   const emptyHint = (
     <div className="welcome">
       <FileIcon name="빈 파일" size={56} />
@@ -427,9 +429,9 @@ export default function DrivePage({ trash = false }) {
         <dd>
           <Keys k={SPLIT_RIGHT} />
         </dd>
-        <dt>아래로 나누기</dt>
+        <dt>다음 탭 · 그 번호 탭</dt>
         <dd>
-          <Keys k={SPLIT_DOWN} />
+          <Keys k={TAB_NEXT} /> <Keys k={TAB_JUMP} />
         </dd>
         <dt>저장</dt>
         <dd>
@@ -437,6 +439,9 @@ export default function DrivePage({ trash = false }) {
         </dd>
       </dl>
       <p className="welcome-tip">탭이나 파일을 칸 끝으로 끌면 새 칸 · 컴퓨터 파일을 폴더에 끌어 놓으면 올리기</p>
+      <button type="button" className="link-button welcome-more" onClick={() => setShowKeys(true)}>
+        단축키 모두 보기 <Keys k="?" />
+      </button>
     </div>
   );
 
@@ -460,6 +465,9 @@ export default function DrivePage({ trash = false }) {
             </button>
             <button type="button" title="모두 접기" aria-label="모두 접기" onClick={() => setToggled(new Map((tree ?? []).map((f) => [f.id, false])))}>
               <Glyph name="collapse" size={19} />
+            </button>
+            <button type="button" className="hide-sm" title="단축키 (?)" aria-label="단축키 보기" onClick={() => setShowKeys(true)}>
+              <KeyboardIcon />
             </button>
           </div>
         </div>
@@ -523,6 +531,7 @@ export default function DrivePage({ trash = false }) {
           tabInfo={tabInfo}
           onNotice={setNotice}
           onDirtyKeysChange={setDirtyKeys}
+          onShowShortcuts={() => setShowKeys(true)}
           emptyHint={emptyHint}
           leftSlot={
             <button type="button" className="tab-bar-button only-sm" aria-label="탐색기 열기" onClick={() => setDrawer(true)}><Glyph name="menu" size={20} /></button>
@@ -534,6 +543,7 @@ export default function DrivePage({ trash = false }) {
           </p>
         )}
       </main>
+      {showKeys && <ShortcutsDialog onClose={() => setShowKeys(false)} />}
 
       <input
         ref={fileInputRef}
@@ -768,12 +778,12 @@ export default function DrivePage({ trash = false }) {
 }
 
 // 단축키 "⌘ + Shift + \\" → 키 모양 상자들 (빈 편집 칸 안내용)
-function Keys({ k }) {
+// 단축키 버튼 아이콘 (키보드)
+function KeyboardIcon() {
   return (
-    <span className="welcome-keys">
-      {k.split(' + ').map((part) => (
-        <kbd key={part}>{part}</kbd>
-      ))}
-    </span>
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <rect x="2.5" y="6" width="19" height="12" rx="2.5" />
+      <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M7.5 14h9" />
+    </svg>
   );
 }

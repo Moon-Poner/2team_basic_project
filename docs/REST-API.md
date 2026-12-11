@@ -12,7 +12,7 @@
 | GET | `/api/auth/me` | ✅ | — | `{ user }` | 401 토큰 없음·만료 (화면은 401 일 때만 로그아웃, 500·네트워크 오류면 3초 뒤 다시 시도) |
 | POST | `/api/auth/find-id` | — | `{ nickname, workEmail }` | `{ username: "te**1" }` 아이디 일부를 가려서 (앞 2글자 + 끝 1글자) | 400 빈 칸, 404 맞는 계정 없음, 429 같은 곳에서 15분에 10번 넘게 (비밀번호 찾기와 같이 셈) |
 | POST | `/api/auth/password-reset` | — | `{ username, workEmail }` | `{ ok: true }` 관리자에게 요청 남김 (한 사람당 처리 안 한 요청 하나) + 관리자에게 소켓 `admin:resets`. 그 사람이 발급 전에 원래 비밀번호로 **로그인에 성공하면 요청은 자동 취소** (`resolved_by` = 본인 번호) | 400 빈 칸, 404 맞는 계정 없음, 429 |
-| GET | `/api/users` | ✅ | — | `{ users: [{ id, nickname, department, role, avatarUrl }] }` (권한 줄 사람 고르기용, 공개 정보만) | — |
+| GET | `/api/users` | ✅ | — | `{ users: [{ id, nickname, department, role, position, title, avatarUrl, officePhone, workEmail }] }` (권한 줄 사람 고르기 · 조직도 표용. 공개 정보 + 업무 연락처(내선 · 회사 메일), 아래 `/:userId` 와 같은 기준) | — |
 | GET | `/api/users/:userId` | ✅ | — | `{ user: { id, nickname, department, role, avatarUrl, officePhone, workEmail } }` 프로필 카드용. 공개 정보 + **사내 전화번호(내선)·회사 메일** (로그인 아이디는 안 보냄) (구글 메일·핸드폰은 안 보냄). 없으면 `null` | 404 없는 사용자·봇 |
 | PATCH | `/api/users/me` | ✅ | `{ nickname?, workEmail?, googleEmail?, officePhone?, mobilePhone? }` 보낸 칸만 바뀜. **부서는 본인이 못 바꿈** (2026-12-09 — 관리자가 `PUT /api/admin/users/:userId/department`). `department` 를 지금 부서와 같게 보내면 무시, 다르면 403. 회사 메일·사내 전화번호는 비울 수 없고, 구글 메일·핸드폰은 빈 글자 = 지움. 연락처는 본인 `user` 에만 (사람 목록·`user:updated` 에는 없음). 구글 메일은 구글 문서 공유에 쓰여서 공유 창에서 문서 만든 사람에게 보임 | `{ user }` + 소켓 `user:updated` | 400 입력 규칙·바꿀 내용 없음, 403 부서 바꾸기, 409 남이 쓰는 회사 메일·구글 메일 |
 | POST | `/api/users/me/password/verify` | ✅ | `{ currentPassword }` | `{ ok: true }` — 비밀번호 바꾸기 1단계: 맞아야 화면이 새 비밀번호 칸을 연다 | 400 지금 비밀번호 틀림, 429 한 사람당 15분에 5번 넘게 틀림 (아래 PUT 과 같이 셈, 맞히면 초기화) |
@@ -42,16 +42,35 @@
 ```
 - `mustChangePassword: true` = 관리자가 만든 임시 비밀번호로 들어온 사람. 새 비밀번호를 정하기 전에는 `GET /api/auth/me`·`PUT /api/users/me/password` ·`POST /api/users/me/password/verify` 말고 모든 API 가 `403 { code: 'MUST_CHANGE_PASSWORD' }` (화면은 `/password` 로만 보냄)
 
-## 계정 관리 API (`/api/admin`, 관리자 `role = 'admin'` 만 — 아니면 403) — 비밀번호 찾기 (DB `0011_auth_recovery.sql`)
+## 관리자 API (`/api/admin`, 관리자 이상 `role IN ('admin', 'owner')` — 아니면 403) — 비밀번호 찾기 (DB `0011_auth_recovery.sql`) · 권한 3단계 (DB `0012_owner_role.sql`)
+
+권한 단계 (2026-12-11): `owner` 최종 관리자 (관리자가 하는 일 전부 + 관리자 지정 · 해제) · `admin` 관리자(운영자) · `user` 일반 (+ `bot`). 팀장 · 사원은 권한이 아니라 직책(`position`). 서버는 `worker/src/lib/roles.js` 의 `isAdmin` · `ADMIN_ROLES_SQL` 로만 판단
 메일을 보낼 수단이 없어서 **관리자가 임시 비밀번호를 만들어 직접 전해 주는** 방식. 흐름: 사용자 `POST /api/auth/password-reset` → 관리자 화면 `/admin/accounts` 에서 확인 → 임시 비밀번호 발급(응답에서 한 번만 보임) → 사용자가 임시 비밀번호로 로그인 → `/password` 에서 새 비밀번호 (발급 전에 원래 비밀번호로 로그인하면 요청은 자동 취소)
 
 | 메서드 | 주소 | 보내는 것 | 받는 것 | 실패 |
 |---|---|---|---|---|
 | GET | `/api/admin/password-resets` | — | `{ requests: [{ id, userId, createdAt, username, nickname, department, avatarUrl, role }] }` 처리 안 한 요청, 오래된 것부터 | 403 |
 | GET | `/api/admin/password-resets/count` | — | `{ count }` (아이콘 줄 🔒 빨간 숫자) | 403 |
-| GET | `/api/admin/users` | — | `{ users: [{ id, username, nickname, department, role, avatarUrl, mustChangePassword }] }` (관리자에게는 아이디도 보임) | 403 |
+| GET | `/api/admin/users` | — | `{ users: [{ id, username, nickname, department, role, position, avatarUrl, mustChangePassword }] }` (관리자에게는 아이디도 보임) | 403 |
 | POST | `/api/admin/users/:userId/temp-password` | — | `{ tempPassword }` 10글자 (헷갈리는 0·O·1·l·I 뺌). 그 사람 `mustChangePassword = true`, 요청은 처리됨 + 관리자들에게 `admin:resets`, 본인에게 `account:must-change-password` | 400 나 자신 (내 비밀번호는 `/password` 에서), 403, 404 없는 사람·봇 |
-| PUT | `/api/admin/users/:userId/department` | — | `{ department }` (부서 이름, `null`·빈 글자 = 부서 없음) → `{ user }` 공개 정보. 조직도의 "부서 변경" 버튼. 모두에게 `user:updated` → 그 사람 부서방도 방 목록을 다시 받을 때 새 부서로 | 400 없는 부서·빈 값, 403, 404 없는 사람·봇 |
+| PUT | `/api/admin/users/:userId/department` | — | `{ department }` (부서 이름, `null`·빈 글자 = 부서 없음) → `{ user }` 공개 정보. 관리자 페이지 '조직' 탭 (12/11 부터, 조직도는 보기 전용). 모두에게 `user:updated` → 그 사람 부서방도 방 목록을 다시 받을 때 새 부서로 | 400 없는 부서·빈 값, 403, 404 없는 사람·봇 |
+| PUT | `/api/admin/users/:userId/position` | — | `{ title: '대리' \| null }` → `{ user }` 직책 목록(positions)에 있는 이름만. 그 직책의 팀원 · 팀장급으로 `position`(사원 · 팀장)도 맞춤 → 결재선 자동 채움 · 전결 · 주간보고 확인은 예전처럼 `position`. 모두에게 `user:updated` | 400 목록에 없음 / 404 |
+| PUT | `/api/admin/users/:userId/role` | — | `{ role: 'user' \| 'admin' \| 'owner' }` → `{ user }` **최종 관리자만**. 모두에게 `user:updated` | 403 최종 관리자 아님 / 400 / 404 / 409 마지막 최종 관리자는 못 내림 |
+| GET | `/api/admin/departments` | — | `{ departments: [{ id, name, sortOrder, people }] }` 부서 + 인원 (관리자 페이지 '조직' 탭) | 403 |
+| POST | `/api/admin/departments` | `{ name }` (1~30자) | 201 `{ department }` 맨 뒤에. 모두에게 `departments:changed` | 400 / 409 이미 있음 |
+| PUT | `/api/admin/departments/order` | `{ ids: [부서 id …] }` | `{ ok }` 보이는 순서. `departments:changed` | 400 |
+| PUT | `/api/admin/departments/:id` | `{ name }` | `{ department }` 이름 바꾸기 — 사람 · 부서방 · 드라이브 권한 · 공지 … 는 DB CASCADE, 부서방 이름도 바꿈. 그 부서 사람마다 `user:updated` + `departments:changed` | 400 / 404 / 409 이미 있는 이름 |
+| DELETE | `/api/admin/departments/:id` | — | `{ ok }` **사람이 없는 부서만** (그 부서 공지 · 결재 규칙 · 드라이브 부서 권한 · 일정 공유도 CASCADE 로 지워짐). `departments:changed` | 404 / 409 사람이 있음 |
+| GET | `/api/admin/positions` | — | `{ positions: [{ id, name, level, sortOrder, people }] }` 직책 목록 (DB `0014_positions.sql`). level: `'사원'` 팀원 / `'팀장'` 팀장급 | 403 |
+| POST | `/api/admin/positions` | `{ name, level }` | **최종 관리자만** 201 `{ position }` 맨 뒤에. 모두에게 `positions:changed` | 403 / 400 / 409 이미 있음 |
+| PUT | `/api/admin/positions/order` | `{ ids }` | **최종 관리자만** `{ ok }` | 403 / 400 |
+| PUT | `/api/admin/positions/:id` | `{ name?, level? }` | **최종 관리자만** `{ position }` 이름은 사람의 `title` 까지 CASCADE, 구분을 바꾸면 그 직책인 사람의 `position` 도. 그 사람들에게 `user:updated` | 403 / 400 / 404 / 409 |
+| DELETE | `/api/admin/positions/:id` | — | **최종 관리자만** `{ ok }` 그 직책인 사람이 없을 때만 | 403 / 404 / 409 사람이 있음 |
+| GET | `/api/admin/logs/:kind?offset&limit&q` | — | `{ logs: [{ id, at, who, action, target, detail }], more }` 최근부터. kind: `admin` 관리자 작업(`admin_audit`, 0013) · `drive` 드라이브 활동(`file_activity`) · `work` 결재 처리 이력 + 공문 자동 기록 · `login` 준비 중(`{ logs: [], soon: true }`). 관리자 작업(권한 · 직책 · 부서 · 임시 비밀번호 · 부서 관리 · 데이터 정리)은 모두 `admin_audit` 에 남음 | 404 없는 종류 |
+| GET | `/api/admin/data` | — | **최종 관리자만** `{ db: { bytes }, storage: { bytes, files, trashed, maxBytes, writesToday, maxWritesPerDay }, tables: [{ name, label, area, rows }] }` (DB 크기는 D1 응답의 `size_after`) | 403 |
+| GET | `/api/admin/data/tables/:name?offset&limit&q` | — | **최종 관리자만**, 읽기 전용 `{ table, label, columns: [{ name, type, hidden }], rows, total }` 최근 줄부터. 비밀 칸(해시 · 토큰 · 비밀 주소)은 `•••`, 본인만 보는 연락처(핸드폰 · 구글 메일)는 `(본인만)`, 서명 이미지는 `(이미지)` | 403 / 404 없는 표 |
+| GET | `/api/admin/data/cleanups` | — | **최종 관리자만** `{ cleanups: [{ key, label, desc, count }] }` 정해 둔 정리 작업 (`admin.data.js` CLEANUPS) | 403 |
+| POST | `/api/admin/data/cleanups/:key` | — | **최종 관리자만** `{ label, deleted }` 실행 + 관리자 작업 기록 | 403 / 404 |
 
 ## 입력 규칙
 - `username`: 영어 소문자·숫자·`_` 4~20자, 중복 불가
@@ -182,7 +201,7 @@
 | `GET /api/google/auth-url?back=` | ② 구글 허락 화면 주소 (설정 없으면 503). `back`: 끝나고 돌아갈 화면 — `/w/calendar` 또는 `/drive/3?file=9` 모양만 (없으면 캘린더) | `{ url }` |
 | `GET /api/google/callback?code&state` | ② 구글이 돌려보내는 곳 (로그인 표 없음, `state` 로 사람·돌아갈 화면 확인) | `<back>?google=connected·denied·scope·expired·error` 로 이동 |
 | `DELETE /api/google` | 연결 끊기 (두 방법 모두, ② 는 구글 쪽 허락도 취소) | `{ ok: true }` |
-| `GET /api/google/events?from=YYYY-MM-DD&to=YYYY-MM-DD` | 내 일정 (최대 62일) | ② `{ mode: 'oauth', events: [{ id, date, time('HH:MM'·'종일'), end, title, location, link, allDay, fromTeamTalk }] }` / ① `{ mode: 'ical', feed: '/api/google/ical-feed' }` → 화면이 feed 를 받아 같은 모양으로 해석 |
+| `GET /api/google/events?from=YYYY-MM-DD&to=YYYY-MM-DD` | 내 일정 (최대 62일) | ② `{ mode: 'oauth', events: [{ id, date, time('HH:MM'·'종일'), end, title, location, link, allDay, fromTeamTalk, (여러 날 종일만) spanKey, spanStart, spanEnd(포함) }] }` — 여러 날 종일 일정은 날짜마다 한 줄씩, 같은 spanKey 로 달력에서 한 막대로 이어 그림 / ① `{ mode: 'ical', feed: '/api/google/ical-feed' }` → 화면이 feed 를 받아 같은 모양으로 해석 |
 | `GET /api/google/ical-feed` | ① 만: `.ics` 파일 그대로 (`text/calendar`, 5MB 까지) | 브라우저가 `ical.js` 로 해석 (`client/src/google/icalFeed.js`) |
 | `GET /api/google/holidays` | 대한민국 공휴일 `.ics` 그대로 (구글 공개 공휴일 캘린더, 구글 연결 없어도 됨, 브라우저가 하루 저장) | 브라우저가 설명이 "공휴일"인 것만 골라 씀 (`client/src/calendar/holidays.js`) |
 | `POST /api/google/events` | ② 만: 일정 추가 `{ title, date, allDay, endDate }` 또는 `{ title, date, start, end }` (+ `location`, `description`) | `201 { event }` |
@@ -202,7 +221,7 @@
 | `PATCH /api/calendar/events/:id` | 일정 수정 (전체를 다시 보냄) | `{ event }` |
 | `DELETE /api/calendar/events/:id` | 일정 삭제 | `{ ok: true }` |
 
-- 일정 보내는 값: `{ title(1~100자), date, allDay, endDate(종일, 포함·최대 1년) | start·end('HH:MM', 하루 안), color, memo(500자), visibility, shareUsers?, shareTeams? }`
+- 일정 보내는 값: `{ title(1~100자), date, allDay, endDate(포함·최대 1년, 비우면 date) + 종일이 아니면 start·end('HH:MM', 같은 날이면 end > start, 여러 날이면 시작 날 start ~ 끝 날 end), color, memo(500자), visibility, shareUsers?, shareTeams? }`
 - 공개 범위 `visibility`: `private`(나만, 기본) / `people`(고른 직원, `shareUsers: [id]` 1~50명, 나 자신·봇 제외) / `teams`(고른 팀에 **지금** 속한 사람, `shareTeams: [부서 이름]` 1~20개) / `all`(전체). 표: `calendar_event_users`·`calendar_event_departments`
 - 남의 일정은 `mine: false` 로 오고 화면에서 보기만 돼요. 누구에게 공개했는지(`shareUsers`·`shareTeams`)는 만든 사람에게만 보내요
 - 색: `red orange yellow green teal sky blue purple pink brown gray` 중 하나 (기본 blue). 목록은 서버 `modules/calendar/calendar.rules.js` 와 화면 `calendar/calendarOptions.js` 에 같이 있음 (바꿀 때 둘 다)

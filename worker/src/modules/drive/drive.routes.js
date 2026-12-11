@@ -10,6 +10,7 @@ import contentRoutes from './content.routes.js'; // [편집기 시험판 A]
 import { scheduleIndexSync } from '../bot/indexer.js';
 import { isGoogleStored } from './googleKinds.js';
 import { createGoogleFile, openGoogleFile, renameInGoogle, exportGoogleFile, convertToGoogle, listShares, addShare, updateShare, removeShare, setLinkAccess, trashInGoogle, deleteInGoogle, googleRowsOf, pullGoogleChanges } from './googleFiles.js';
+import { isAdmin } from '../../lib/roles.js';
 
 // 공유 드라이브 API. 권한 확인은 모두 drive.service → permissions.assertCan 에서 (S1)
 // DriveError(상태 코드 + 문구)는 index.js 의 공통 오류 처리가 그 코드로 답한다
@@ -245,7 +246,7 @@ router.put('/files/:id/google/link', async (c) => {
 
 // POST /api/drive/google-sync → { checked, trashed, restored, skipped }  구글에서 지운·되살린 문서를 지금 바로 맞춤 (관리자만, 평소엔 2시간마다 자동)
 router.post('/google-sync', async (c) => {
-  if (c.get('user').role !== 'admin') return c.json({ message: '관리자만 할 수 있어요.' }, 403);
+  if (!isAdmin(c.get('user'))) return c.json({ message: '관리자만 할 수 있어요.' }, 403);
   return c.json(await pullGoogleChanges());
 });
 

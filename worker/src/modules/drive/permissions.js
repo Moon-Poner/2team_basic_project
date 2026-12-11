@@ -1,5 +1,6 @@
 import { pool } from '../../lib/db.js';
 import { DriveError } from './errors.js';
+import { isAdmin } from '../../lib/roles.js';
 
 // ── 폴더 권한 (10단계) ──
 // 등급: view 보기(목록·내려받기) < edit 편집(올리기·이름·옮기기·휴지통) < manage 관리(권한 바꾸기·영구 삭제)
@@ -12,7 +13,6 @@ const RANK = { view: 1, edit: 2, manage: 3 };
 export const rankOf = (level) => RANK[level] ?? 0;
 export const levelName = (rank) => LEVELS[rank - 1] ?? null; // 0 → null (권한 없음)
 
-const isAdmin = (user) => user?.role === 'admin';
 
 // 폴더 id → 그 폴더에 직접 준 권한 줄 목록
 export async function loadPermissions(db = pool) {

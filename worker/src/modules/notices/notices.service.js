@@ -3,6 +3,7 @@ import { getIo } from '../../realtime/io.js';
 import { findFile } from '../drive/drive.service.js';
 import { cleanNotice, badRequest, forbidden, notFound, REMIND_GAP_MIN } from './notices.rules.js';
 import { checkRange } from '../calendar/calendar.rules.js';
+import { isAdmin, ADMIN_ROLES_SQL } from '../../lib/roles.js';
 
 // 공지 다루기. 화면(REST, notices.routes.js)과 봇 도구(bot/tools/notices.js)가 같은 함수를 쓴다.
 // 모든 함수는 "누가 하는지(user)"를 받는다 → 봇도 묻는 사람 권한을 넘지 못함
@@ -21,7 +22,6 @@ import { checkRange } from '../calendar/calendar.rules.js';
 // 읽음 수·전체 수는 "대상(전체 직원 또는 그 부서)" 기준. 누가 안 읽었는지 이름은 고칠 수 있는 사람(쓴 사람·관리자)에게만
 // 첨부는 파일 id 만 내보냄 → 화면의 파일 카드가 보는 사람 권한으로 다시 확인 (못 보면 🔒)
 
-const isAdmin = (user) => user.role === 'admin';
 const PEOPLE = `role != 'bot'`; // 공지 대상에 봇 계정은 빼고
 
 const SELECT = `SELECT n.id, n.scope, n.department, n.title, n.body, n.must, n.pinned, n.author_id AS authorId,
@@ -115,7 +115,7 @@ export async function writeOptions(user) {
 async function audienceRooms(n) {
   if (!n) return [];
   if (n.scope === 'all') return 'all';
-  const [rows] = await pool.query(`SELECT id FROM users WHERE ${PEOPLE} AND (department = ? OR role = 'admin' OR id = ?)`, [n.department, n.authorId ?? 0]);
+  const [rows] = await pool.query(`SELECT id FROM users WHERE ${PEOPLE} AND (department = ? OR role IN ${ADMIN_ROLES_SQL} OR id = ?)`, [n.department, n.authorId ?? 0]);
   return rows.map((r) => `user:${r.id}`);
 }
 
@@ -301,7 +301,7 @@ export async function markRead(user, id) {
   const [r] = await pool.query('INSERT OR IGNORE INTO notice_reads (notice_id, user_id) VALUES (?, ?)', [id, user.id]);
   if (r.affectedRows) {
     // 내 다른 탭(안 읽은 수)과 쓴 사람·관리자(읽음 수)만 다시 불러오면 됨
-    const [admins] = await pool.query(`SELECT id FROM users WHERE role = 'admin'`);
+    const [admins] = await pool.query(`SELECT id FROM users WHERE role IN ${ADMIN_ROLES_SQL}`);
     const rooms = new Set([`user:${user.id}`, ...admins.map((a) => `user:${a.id}`)]);
     if (row.authorId) rooms.add(`user:${row.authorId}`);
     getIo().to([...rooms]).emit('notice:changed', {});

@@ -56,7 +56,7 @@ export default function ReportView({ id, onClose, onOpen, toast }) {
             <div>
               <strong>
                 {r.author.nickname}
-                {r.author.position === '팀장' && <em>팀장</em>}
+                {r.author.position === '팀장' && <em>{r.author.title ?? '팀장'}</em>}
               </strong>
               <small className="muted">
                 {weekTitle(r.week)} ({weekRange(r.week)}) · {r.department ?? '부서 없음'}

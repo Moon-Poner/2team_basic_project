@@ -64,8 +64,8 @@ export default function EventDialog({ event, date, onClose, toast }) {
   const submit = async (e) => {
     e.preventDefault();
     if (!v.title.trim()) return setError('일정 제목을 적어 주세요.');
-    if (v.allDay && v.endDate < v.date) return setError('끝나는 날이 시작하는 날보다 앞이에요.');
-    if (!v.allDay && v.end <= v.start) return setError('끝나는 시각이 시작보다 늦어야 해요.');
+    if (v.endDate < v.date) return setError('끝나는 날이 시작하는 날보다 앞이에요.');
+    if (!v.allDay && v.endDate === v.date && v.end <= v.start) return setError('끝나는 시각이 시작보다 늦어야 해요.');
     if (v.visibility === 'people' && v.shareUsers.length === 0) return setError('공개할 직원을 한 명 이상 골라 주세요.');
     if (v.visibility === 'teams' && v.shareTeams.length === 0) return setError('공개할 팀을 하나 이상 골라 주세요.');
     const common = {
@@ -77,7 +77,7 @@ export default function EventDialog({ event, date, onClose, toast }) {
       ...(v.visibility === 'people' ? { shareUsers: v.shareUsers } : {}),
       ...(v.visibility === 'teams' ? { shareTeams: v.shareTeams } : {}),
     };
-    const body = v.allDay ? { ...common, endDate: v.endDate, allDay: true } : { ...common, allDay: false, start: v.start, end: v.end };
+    const body = v.allDay ? { ...common, endDate: v.endDate, allDay: true } : { ...common, endDate: v.endDate, allDay: false, start: v.start, end: v.end };
     if (editing) return run(() => updateEvent(token, event.id, body), '일정을 고쳤어요.');
 
     setBusy(true);
@@ -122,38 +122,31 @@ export default function EventDialog({ event, date, onClose, toast }) {
           <input type="checkbox" checked={v.allDay} onChange={set('allDay')} disabled={saved} /> 종일
         </label>
 
-        {v.allDay ? (
-          <div className="composer-row">
-            <label>
-              시작하는 날
+        {/* 시작 · 끝: 날짜를 다르게 고르면 여러 날 일정 (종일이 아니어도, 예: 12/15 09:00 ~ 12/17 18:00) */}
+        <div className="composer-row ev-when-row">
+          <label>
+            시작
+            <span className="ev-when">
               <DatePicker value={v.date} disabled={saved} ariaLabel="시작하는 날" onChange={(d) => setV((p) => ({ ...p, date: d, endDate: p.endDate < d ? d : p.endDate }))} />
-            </label>
-            <label>
-              끝나는 날
-              <DatePicker value={v.endDate} min={v.date} disabled={saved} ariaLabel="끝나는 날" onChange={(d) => setV((p) => ({ ...p, endDate: d }))} />
-            </label>
-          </div>
-        ) : (
-          <div className="composer-row">
-            <label>
-              날짜
-              <DatePicker value={v.date} disabled={saved} ariaLabel="날짜" onChange={(d) => setV((p) => ({ ...p, date: d, endDate: d }))} />
-            </label>
-            <label>
-              시작
-              <TimePicker
-                value={v.start}
-                disabled={saved}
-                ariaLabel="시작 시각"
-                onChange={(t) => setV((p) => ({ ...p, start: t, end: p.end > t ? p.end : laterBy(t, 60) }))} // 끝이 시작보다 앞이 되면 1시간 뒤로
-              />
-            </label>
-            <label>
-              끝
-              <TimePicker value={v.end} from={v.start} disabled={saved} ariaLabel="끝 시각" onChange={(t) => setV((p) => ({ ...p, end: t }))} />
-            </label>
-          </div>
-        )}
+              {!v.allDay && (
+                <TimePicker
+                  value={v.start}
+                  disabled={saved}
+                  ariaLabel="시작 시각"
+                  // 같은 날인데 끝이 시작보다 앞이 되면 1시간 뒤로
+                  onChange={(t) => setV((p) => ({ ...p, start: t, end: p.endDate !== p.date || p.end > t ? p.end : laterBy(t, 60) }))}
+                />
+              )}
+            </span>
+          </label>
+          <label>
+            끝
+            <span className="ev-when">
+              <DatePicker value={v.endDate} min={v.date} disabled={saved} ariaLabel="끝나는 날" onChange={(d) => setV((p) => ({ ...p, endDate: d, end: !p.allDay && d === p.date && p.end <= p.start ? laterBy(p.start, 60) : p.end }))} />
+              {!v.allDay && <TimePicker value={v.end} from={v.endDate === v.date ? v.start : undefined} disabled={saved} ariaLabel="끝 시각" onChange={(t) => setV((p) => ({ ...p, end: t }))} />}
+            </span>
+          </label>
+        </div>
 
         <fieldset className="tt-colors" disabled={saved}>
           <legend>색</legend>

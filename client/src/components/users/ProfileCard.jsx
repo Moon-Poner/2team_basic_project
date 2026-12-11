@@ -4,6 +4,7 @@ import { useAuth } from '../../auth/useAuth.js';
 import { api } from '../../lib/api.js';
 import Avatar from './Avatar.jsx';
 import { ProfileCardContext } from './useProfileCard.js';
+import { isAdmin, roleLabel } from '../../lib/roles.js';
 
 // ── 프로필 카드 ──
 // 채팅 메시지의 사진·이름, 참여자 목록, 오른쪽 "참여자" 탭의 사람을 누르면 그 옆에 작은 카드가 뜬다.
@@ -136,7 +137,7 @@ function ProfileCard({ user: known, anchor, onClose }) {
         <Avatar user={person} size={72} />
         <div className="profile-card-name">
           <strong>{person.nickname}</strong>
-          {person.role === 'admin' && <span className="profile-card-badge">관리자</span>}
+          {isAdmin(person) && <span className="profile-card-badge">{roleLabel(person.role)}</span>}
           {isMe && <span className="profile-card-badge me">나</span>}
         </div>
       </div>

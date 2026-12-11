@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Navigate } from 'react-router-dom';
-import { useAuth } from '../auth/useAuth.js';
-import { api } from '../lib/api.js';
-import { socket } from '../lib/socket.js';
-import Avatar from '../components/users/Avatar.jsx';
-import Dialog from '../components/common/Dialog.jsx';
+import { useAuth } from '../../auth/useAuth.js';
+import { api } from '../../lib/api.js';
+import { socket } from '../../lib/socket.js';
+import Avatar from '../../components/users/Avatar.jsx';
+import Dialog from '../../components/common/Dialog.jsx';
+import { isAdmin, roleLabel } from '../../lib/roles.js';
 
-// 계정 관리 (/admin/accounts, 관리자만) — 2026-12-09 포너 (비밀번호 찾기 A안)
+// 관리자 페이지 '계정' 탭 (/admin/accounts, 관리자 이상) — 2026-12-09 포너 (비밀번호 찾기 A안), 12/11 관리자 페이지 탭으로
 //   위: 비밀번호 찾기 요청 (사용자가 "비밀번호 찾기"에서 보낸 것, 오래된 것부터)
 //   아래: 전체 사람 — 요청이 없어도 직접 임시 비밀번호를 만들어 줄 수 있게 (이름·아이디·부서로 찾기)
 // 임시 비밀번호는 만든 직후 창에 한 번만 보인다 (서버에는 해시만 남음) → 관리자가 전화·메신저 등으로 직접 전해 준다
-export default function AdminAccountsPage() {
+export default function AccountsPanel() {
   const { token, user } = useAuth();
   const [requests, setRequests] = useState(null);
   const [people, setPeople] = useState(null);
@@ -29,21 +29,18 @@ export default function AdminAccountsPage() {
   }, [token]);
 
   useEffect(() => {
-    if (user.role !== 'admin') return;
+    if (!isAdmin(user)) return undefined;
     load();
     // 다른 사람이 요청을 보내거나 다른 관리자가 처리하면 서버가 'admin:resets' → 다시 불러옴
     socket.on('admin:resets', load);
     return () => socket.off('admin:resets', load);
-  }, [load, user.role]);
-
-  if (user.role !== 'admin') return <Navigate to="/" replace />;
+  }, [load, user]);
 
   const word = keyword.trim().toLowerCase();
   const shown = (people ?? []).filter((p) => !word || `${p.nickname} ${p.username} ${p.department ?? ''}`.toLowerCase().includes(word));
 
   return (
-    <main className="page admin-page">
-      <h1>계정 관리</h1>
+    <>
       <p className="muted admin-desc">
         비밀번호를 잊은 사람에게 임시 비밀번호를 만들어 줘요.
         <br />
@@ -96,7 +93,7 @@ export default function AdminAccountsPage() {
       </section>
 
       {target && <TempPasswordDialog person={target} token={token} onClose={() => setTarget(null)} onIssued={load} />}
-    </main>
+    </>
   );
 }
 
@@ -109,7 +106,7 @@ function Person({ p }) {
         <small className="muted">
           @{p.username}
           {p.department ? ` · ${p.department}` : ''}
-          {p.role === 'admin' ? ' · 관리자' : ''}
+          {isAdmin(p) ? ` · ${roleLabel(p.role)}` : ''}
         </small>
       </span>
     </span>

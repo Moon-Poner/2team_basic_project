@@ -38,6 +38,60 @@ export default function GoogleDocFrame({ file, token }) {
   const [note, setNote] = useState('');
   const [sharing, setSharing] = useState(false);
   const [opened, setOpened] = useState(false); // 안내 카드에서 "문서 열기"를 누름 // 공유 관리 창 (구글 화면 안의 공유 버튼은 TeamTalk 안에서 막혀 있어서 대신)
+  // 구글 화면(틀) 안의 키는 브라우저가 우리 앱에 주지 않아 탭 옮기기 단축키가 안 먹음
+  //  - 구글 문서는 화면이 뜨면 잠시 뒤 커서를 스스로 자기 안으로 가져감 → 단축키(Alt)로 이 탭에 온 직후 2.5초,
+  //    또는 구글 화면이 처음 뜬 직후 6초 안에 가져가면 한 번만 원래 있던 곳(없으면 이 칸의 지금 탭)으로 되돌림
+  //    (틀 위의 마우스 움직임은 우리 화면에 오지 않아, 사용자가 눌렀는지 구글이 가져갔는지는 시간으로만 가름)
+  //  - 크롬은 틀에 준 focus-without-user-activation 'none' 이 구글이 가져가는 것 자체를 막으므로 되돌리기를 쓰지 않음
+  //    (되돌리기는 시간으로만 가르므로, 화면이 뜬 직후 사용자가 클릭해도 튕겨 나가는 부작용이 있음 — 설정을 모르는 브라우저에서만)
+  //  - 그 밖에 커서가 구글 화면 안에 있으면(사용자가 눌러 들어감) 위쪽에 "단축키가 안 돼요" 안내 (inFrame)
+  const [frameEl, setFrameEl] = useState(null);
+  const [inFrame, setInFrame] = useState(false);
+  useEffect(() => {
+    if (!frameEl) return undefined;
+    let guardUntil = 0; // 이 시각 전까지 구글이 커서를 가져가면 되돌림 (한 번)
+    let lastKey = '';
+    let prev = null; // 구글 화면으로 가기 전에 커서가 있던 곳
+    let timer = 0;
+    const policyBlocks = Boolean(document.featurePolicy?.features?.().includes('focus-without-user-activation'));
+    const guard = (ms) => {
+      if (!policyBlocks) guardUntil = Date.now() + ms;
+    };
+    const onKey = (e) => {
+      lastKey = e.key;
+      if (e.altKey && e.key !== 'Alt') guard(2500); // 탭 · 칸 옮기기 단축키
+    };
+    const onLoad = () => guard(6000); // 구글 문서는 틀이 뜬 뒤 스스로 준비를 마치고 커서를 가져감
+    const onFocusIn = (e) => {
+      if (e.target !== frameEl) prev = e.target;
+    };
+    const onBlur = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.activeElement !== frameEl) return;
+        if (Date.now() > guardUntil || lastKey === 'Tab') return setInFrame(true); // 사용자가 직접 들어감
+        guardUntil = 0;
+        const visible = (el) => el?.isConnected && el.getClientRects().length > 0;
+        const back = visible(prev) ? prev : frameEl.closest('.editor-group')?.querySelector('[role="tab"][aria-selected="true"]');
+        back?.focus({ preventScroll: true });
+      }, 0);
+    };
+    const onFocus = () => setInFrame(false);
+    guard(6000);
+    frameEl.addEventListener('load', onLoad);
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('focusin', onFocusIn);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearTimeout(timer);
+      frameEl.removeEventListener('load', onLoad);
+      document.removeEventListener('keydown', onKey, true);
+      document.removeEventListener('focusin', onFocusIn);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [frameEl]);
 
   useEffect(() => {
     let alive = true;
@@ -94,7 +148,9 @@ export default function GoogleDocFrame({ file, token }) {
           {email}
           {owner && role !== 'owner' ? ` · 만든 사람 ${owner}` : ''}
         </span>
-        <span className="viewer-status" role="status">{note || '자동 저장'}</span>
+        <span className={`viewer-status ${inFrame && !note ? 'gdoc-keys-off' : ''}`} role="status">
+          {note || (inFrame ? '구글 화면 안에서는 단축키가 안 돼요 · 탭 줄을 누르면 다시 돼요' : '자동 저장')}
+        </span>
         <div className="viewer-actions">
           {canManage && (
             <button type="button" className="share-btn" onClick={() => setSharing(true)} title="구글 공유 창과 같은 내용 (사용자 추가·권한·일반 액세스)">
@@ -134,7 +190,7 @@ export default function GoogleDocFrame({ file, token }) {
             </div>
           </div>
         ) : (
-          <iframe className="gdoc-frame" src={url} title={file.name} allow="clipboard-read; clipboard-write" />
+          <iframe ref={setFrameEl} className="gdoc-frame" src={url} title={file.name} allow="clipboard-read; clipboard-write; focus-without-user-activation 'none'" />
         )}
       </div>
       {sharing && <GoogleShareDialog file={file} token={token} url={url.split('?')[0]} onClose={() => setSharing(false)} />}

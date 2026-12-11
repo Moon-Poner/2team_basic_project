@@ -60,14 +60,15 @@ export function cleanEvent(input) {
     if (shareTeams.length > MAX_SHARE_TEAMS || shareTeams.some((t) => t.length > 50)) throw badRequest(`팀은 ${MAX_SHARE_TEAMS}개까지 고를 수 있어요.`);
   }
 
-  if (v.allDay === false) {
-    if (!TIME_RE.test(v.start ?? '') || !TIME_RE.test(v.end ?? '')) throw badRequest('시작·끝 시각을 골라 주세요.');
-    if (v.end <= v.start) throw badRequest('끝나는 시각이 시작보다 늦어야 해요.');
-    return { title, start_date: v.date, end_date: v.date, all_day: false, start_time: v.start, end_time: v.end, color, memo, visibility, shareUsers, shareTeams };
-  }
   const endDate = v.endDate ?? v.date;
   if (!isDate(endDate)) throw badRequest('끝나는 날을 골라 주세요.');
   if (endDate < v.date) throw badRequest('끝나는 날이 시작하는 날보다 앞이에요.');
-  if (daysBetween(v.date, endDate) > 365) throw badRequest('종일 일정은 1년까지만 넣을 수 있어요.');
+  if (daysBetween(v.date, endDate) > 365) throw badRequest('일정은 1년까지만 넣을 수 있어요.');
+  // 시각 일정도 여러 날 가능 (예: 12/15 09:00 ~ 12/17 18:00). 같은 날이면 끝 시각이 시작보다 늦어야 함
+  if (v.allDay === false) {
+    if (!TIME_RE.test(v.start ?? '') || !TIME_RE.test(v.end ?? '')) throw badRequest('시작·끝 시각을 골라 주세요.');
+    if (endDate === v.date && v.end <= v.start) throw badRequest('끝나는 시각이 시작보다 늦어야 해요.');
+    return { title, start_date: v.date, end_date: endDate, all_day: false, start_time: v.start, end_time: v.end, color, memo, visibility, shareUsers, shareTeams };
+  }
   return { title, start_date: v.date, end_date: endDate, all_day: true, start_time: null, end_time: null, color, memo, visibility, shareUsers, shareTeams };
 }

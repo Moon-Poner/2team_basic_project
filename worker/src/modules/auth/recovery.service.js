@@ -8,6 +8,7 @@
 import { pool } from '../../lib/db.js';
 import { hashPassword, verifyPassword } from '../../lib/crypto.js';
 import { getIo } from '../../realtime/io.js';
+import { ADMIN_ROLES_SQL } from '../../lib/roles.js';
 
 export const PASSWORD_MIN = 6;
 export const PASSWORD_MAX = 100; // PBKDF2 는 긴 글자도 처리하지만 너무 긴 입력으로 CPU 를 쓰지 않게
@@ -90,7 +91,7 @@ export async function cancelResetRequestOnLogin(userId) {
 
 // 관리자들의 모든 탭에 "요청 수가 바뀌었다" → 계정 관리 화면·아이콘 줄의 빨간 숫자가 다시 불러옴
 async function notifyAdmins() {
-  const [admins] = await pool.query("SELECT id FROM users WHERE role = 'admin'");
+  const [admins] = await pool.query(`SELECT id FROM users WHERE role IN ${ADMIN_ROLES_SQL}`);
   const count = await openResetCount();
   for (const a of admins) getIo().to(`user:${a.id}`).emit('admin:resets', { count });
 }

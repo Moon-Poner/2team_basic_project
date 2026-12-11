@@ -2,6 +2,7 @@ import { pool, batch, queryIn, NOW } from '../../lib/db.js';
 import { isDate } from '../calendar/calendar.rules.js';
 import { getIo } from '../../realtime/io.js';
 import { createEvent } from '../calendar/calendar.service.js';
+import { isAdmin, ADMIN_ROLES_SQL } from '../../lib/roles.js';
 
 // 전자결재 (표: migrations/0007_approval.sql, 주소: approval.routes.js)
 // 모든 함수는 "누가 하는지(me = 로그인한 사람)"를 받아 권한을 서버에서 확인한다.
@@ -36,7 +37,7 @@ const isPos = (u) => (u?.position === '팀장' ? '팀장' : '사원'); // 비어
 // 내가 볼 수 있는 문서 (? 두 개: 내 id, 내 id)
 // 관리자는 임시 문서만 빼고 모든 문서 (멈춘 결재를 찾아 풀고, 강제 회수한 문서도 볼 수 있게) — ? 하나 더: 관리자면 1
 const VISIBLE = `(d.drafter_id = ? OR (d.status NOT IN ('임시', '회수') AND EXISTS (SELECT 1 FROM approval_lines l WHERE l.doc_id = d.id AND l.user_id = ?)) OR (? = 1 AND d.status <> '임시'))`;
-const visibleArgs = (me) => [me.id, me.id, me.role === 'admin' ? 1 : 0];
+const visibleArgs = (me) => [me.id, me.id, isAdmin(me) ? 1 : 0];
 // 지금 내 차례 (? 하나: 내 id)
 const MY_TURN = `(d.status = '진행' AND EXISTS (SELECT 1 FROM approval_lines l WHERE l.doc_id = d.id AND l.step = d.current_step AND l.user_id = ?))`;
 // 결재함 조건 → [where, args(me)]
@@ -113,7 +114,7 @@ function shape(d, lines, hist, me, ruleLabel, myRules) {
       submit: editable && n > 0,
       remove: mine && d.status === '임시',
       withdraw: mine && d.status === '진행', // 1차 차례면 바로, 결재가 시작됐으면 사유를 적고
-      forceWithdraw: !mine && me.role === 'admin' && d.status === '진행', // 관리자 강제 회수 (멈춘 결재 풀기)
+      forceWithdraw: !mine && isAdmin(me) && d.status === '진행', // 관리자 강제 회수 (멈춘 결재 풀기)
       approve: turn,
       reject: turn,
       delegate: turn && d.current_step < n && delegationRule(myRules, d.form, values) != null,
@@ -330,7 +331,7 @@ const historyStep = (ref, me, step, action, comment = '', signature = null, rule
 async function announce(docNo, action, me) {
   const { d, lines } = await rowOf(docNo);
   // 관리자는 진행 중 · 완료 · 반려 문서를 모두 보므로 함께 (임시는 기안자만)
-  const [admins] = d.status === '임시' ? [[]] : await pool.query(`SELECT id FROM users WHERE role = 'admin'`);
+  const [admins] = d.status === '임시' ? [[]] : await pool.query(`SELECT id FROM users WHERE role IN ${ADMIN_ROLES_SQL}`);
   const ids = new Set([d.drafter_id, ...lines.map((l) => l.user_id), ...admins.map((a) => a.id)].filter(Boolean));
   const next = d.status === '진행' ? (lines.find((l) => l.step === d.current_step)?.user_id ?? null) : null;
   getIo()
@@ -423,7 +424,7 @@ export async function submitDoc(me, docNo, input = {}) {
 export async function withdrawDoc(me, docNo, input = {}) {
   const { d } = await rowOf(docNo);
   const mine = d.drafter_id === me.id;
-  const admin = me.role === 'admin';
+  const admin = isAdmin(me);
   if (!mine && !(admin && d.status === '진행')) throw notFound();
   if (d.status !== '진행') throw badRequest('진행 중인 문서만 회수할 수 있어요.');
   const reason = text(input.comment, 300);

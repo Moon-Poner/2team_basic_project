@@ -200,6 +200,14 @@ function reducer(state, action) {
       return { ...mapGroup(state, action.groupId, (g) => ({ ...g, active: action.key })), activeGroup: action.groupId };
     case 'focusGroup':
       return state.activeGroup === action.groupId ? state : { ...state, activeGroup: action.groupId };
+    case 'stepTab': {
+      // 지금 칸에서 탭 하나 앞(-1) · 뒤(+1)로. 끝에서는 반대쪽 끝으로 돈다
+      const g = state.groups.find((x) => x.id === state.activeGroup);
+      if (!g || g.tabs.length < 2) return state;
+      const i = g.tabs.findIndex((t) => t.key === g.active);
+      const next = g.tabs[(i + action.step + g.tabs.length) % g.tabs.length];
+      return mapGroup(state, g.id, () => ({ ...g, active: next.key }));
+    }
     case 'close':
       return removeTab(state, action.groupId, action.key);
     case 'closeOthers':

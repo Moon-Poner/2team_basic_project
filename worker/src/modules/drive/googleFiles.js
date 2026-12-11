@@ -7,6 +7,7 @@ import { getIo } from '../../realtime/io.js';
 import { googleError, hasScope, isConfigured, DRIVE_SCOPE } from '../google/google.oauth.js';
 import { getAccount } from '../google/google.store.js';
 import * as gdrive from '../google/google.drive.js';
+import { isAdmin } from '../../lib/roles.js';
 
 // 구글 문서 파일: 드라이브 "새 파일"에서 구글 문서·시트·슬라이드를 만들고, 편집기 탭 안에 구글 편집 화면을 띄운다.
 //
@@ -72,7 +73,7 @@ async function teamMembers() {
     userId: r.userId,
     nickname: r.nickname,
     department: r.department ?? null,
-    isAdmin: r.role === 'admin',
+    isAdmin: isAdmin(r),
     email: r.googleEmail || r.profileEmail || null,
     emailFrom: r.googleEmail ? 'google' : r.profileEmail ? 'profile' : null,
     emails: [r.googleEmail, r.profileEmail].filter(Boolean).map(lower),
@@ -209,7 +210,7 @@ export async function openGoogleFile(user, fileId) {
   if (!emails.length) throw connectNeeded('구글 문서를 열려면 구글 계정을 연결하거나, 프로필에 구글 메일을 넣어 주세요.');
   const perms = await asOwner(g, (ownerId) => gdrive.listPermissions(ownerId, g.googleId));
   let found = emails.map((email) => ({ email, role: roleOf(perms, email) })).find((x) => x.role);
-  if (user.role === 'admin' && found?.role !== 'writer' && found?.role !== 'owner') {
+  if (isAdmin(user) && found?.role !== 'writer' && found?.role !== 'owner') {
     // 관리자는 언제나 편집자 (공유가 들어간 메일이 있으면 그 메일, 없으면 첫 메일에)
     const email = found?.email ?? emails[0];
     const mine = perms.find((p) => p.type === 'user' && lower(p.emailAddress) === email);
@@ -447,7 +448,7 @@ export async function exportGoogleFile(user, file) {
   if (!isConfigured()) throw notConfigured();
   const g = await googleRow(file.id);
   if (!g) throw new DriveError(404, '구글 문서 정보를 찾을 수 없어요.');
-  if (g.ownerId !== user.id && user.role !== 'admin') {
+  if (g.ownerId !== user.id && !isAdmin(user)) {
     const emails = await emailsOf(user.id);
     const perms = await asOwner(g, (ownerId) => gdrive.listPermissions(ownerId, g.googleId));
     if (!emails.some((email) => roleOf(perms, email))) {

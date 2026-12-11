@@ -2,6 +2,7 @@ import { pool, batch, queryIn } from '../../lib/db.js';
 import { getIo } from '../../realtime/io.js';
 import { checkRange, isDate } from '../calendar/calendar.rules.js';
 import { cleanBooking, cleanRoom, weeklyDates, nowKst, toMin, OPEN, CLOSE, STEP_MIN, badRequest, forbidden, notFound, conflict } from './meetings.rules.js';
+import { isAdmin } from '../../lib/roles.js';
 
 // 회의실 예약. 화면(REST, meetings.routes.js)과 봇 도구(bot/tools/meetings.js)가 같은 함수를 쓴다.
 // 모든 함수는 "누가 하는지(user)"를 받는다
@@ -22,7 +23,6 @@ import { cleanBooking, cleanRoom, weeklyDates, nowKst, toMin, OPEN, CLOSE, STEP_
 // 시간표는 회사 공용이라 누구나 모든 예약(이름·예약한 사람·참석자)을 본다.
 // 실시간: 바뀌면 모두에게 meeting:changed (화면이 다시 받음), 초대·변경·취소는 참석자에게 meeting:invite · meeting:update · meeting:cancel
 
-const isAdmin = (user) => user.role === 'admin';
 const canEditOf = (user, b) => isAdmin(user) || b.ownerId === user.id;
 const isPast = (b, now = nowKst()) => b.date < now.date || (b.date === now.date && b.end <= now.time);
 

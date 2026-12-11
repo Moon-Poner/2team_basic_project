@@ -8,7 +8,9 @@ export default function EventDetail({ event, onClose }) {
     ? event.date === event.endDate
       ? `${dateLabel(event.date)} · 종일`
       : `${dateLabel(event.date)} ~ ${dateLabel(event.endDate)} · 종일`
-    : `${dateLabel(event.date)} · ${event.start} ~ ${event.end}`;
+    : event.endDate && event.endDate !== event.date
+      ? `${dateLabel(event.date)} ${event.start} ~ ${dateLabel(event.endDate)} ${event.end}`
+      : `${dateLabel(event.date)} · ${event.start} ~ ${event.end}`;
   return (
     <Dialog title="일정 보기" onClose={onClose}>
       <div className="tt-evview">

@@ -36,8 +36,11 @@ body .tt-page.dc-page button.dc-mine.on { border-color: var(--primary); backgrou
 /* 목록 | 자세히 */
 .dc-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; transition: grid-template-columns 0.32s var(--ease); }
 .dc-page.has-sel .dc-split { grid-template-columns: minmax(280px, 360px) minmax(0, 1fr); }
-.dc-list { border: 1px solid var(--border); border-radius: 16px; background: var(--surface); container-type: inline-size; }
-.dc-list ul { margin: 0; padding: 4px; list-style: none; }
+/* 게시판 크기 고정: 비었을 때 · 글이 적을 때 모두 같은 높이(396px = 머리줄 + 목록 300 + 페이지 번호), 페이지 번호는 늘 바닥
+   결재(approval.css .ap-list)와 같은 크기로 맞춤 */
+.dc-list { display: flex; flex-direction: column; min-height: 396px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); container-type: inline-size; }
+.dc-list > ul, .dc-list > .dc-none { flex: 1 0 auto; }
+.dc-list ul { box-sizing: border-box; margin: 0; padding: 4px; list-style: none; }
 body .tt-page.dc-page button.dc-row:hover { background: #f6f7f9; }
 body .tt-page.dc-page button.dc-row.on { background: var(--primary-soft); }
 .dc-empty { padding: 24px 16px; text-align: center; font-size: 14px; }

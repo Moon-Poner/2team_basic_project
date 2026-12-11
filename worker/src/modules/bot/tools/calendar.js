@@ -8,7 +8,7 @@ const DATE = (what) => ({ type: 'string', description: `${what} (YYYY-MM-DD)` })
 const EVENT_FIELDS = {
   title: { type: 'string', description: '제목 (100자까지)' },
   date: DATE('시작하는 날'),
-  endDate: DATE('끝나는 날 (종일 일정, 비우면 시작하는 날)'),
+  endDate: DATE('끝나는 날 (비우면 시작하는 날). 시각 일정도 여러 날 가능 — 예: 12/15 09:00 ~ 12/17 18:00'),
   allDay: { type: 'boolean', description: '종일 일정이면 true (기본), 시각이 있으면 false' },
   start: { type: 'string', description: '시작 시각 HH:MM (allDay=false 일 때)' },
   end: { type: 'string', description: '끝 시각 HH:MM (allDay=false 일 때, 같은 날)' },
@@ -22,13 +22,15 @@ const VIS_LABEL = { private: '나만', people: '고른 직원', teams: '고른 �
 
 function eventBody(a) {
   const body = { title: a.title, date: a.date, allDay: a.allDay !== false, color: a.color, memo: a.memo, visibility: a.visibility ?? 'private' };
-  if (body.allDay) body.endDate = a.endDate ?? a.date;
-  else Object.assign(body, { start: a.start, end: a.end });
+  body.endDate = a.endDate ?? a.date;
+  if (!body.allDay) Object.assign(body, { start: a.start, end: a.end });
   if (body.visibility === 'people') body.shareUsers = a.shareUsers ?? [];
   if (body.visibility === 'teams') body.shareTeams = a.shareTeams ?? [];
   return body;
 }
-const whenText = (e) => (e.allDay === false ? `${e.date} ${e.start}~${e.end}` : e.endDate && e.endDate !== e.date ? `${e.date} ~ ${e.endDate} (종일)` : `${e.date} (종일)`);
+const multi = (e) => e.endDate && e.endDate !== e.date;
+const whenText = (e) =>
+  e.allDay === false ? (multi(e) ? `${e.date} ${e.start} ~ ${e.endDate} ${e.end}` : `${e.date} ${e.start}~${e.end}`) : multi(e) ? `${e.date} ~ ${e.endDate} (종일)` : `${e.date} (종일)`;
 const eventLines = (e) => [`제목: ${e.title}`, `날짜: ${whenText(e)}`, `공개: ${VIS_LABEL[e.visibility] ?? e.visibility}${e.shareTeams?.length ? ` (${e.shareTeams.join(', ')})` : ''}`, ...(e.memo ? [`메모: ${e.memo}`] : [])];
 
 registerTool({

@@ -111,7 +111,8 @@ export default function NoticeEditor({ notice, rooms, defaultRoomId = '', onClos
           <span>
             내용 <small>{body.length} / {NOTICE_LIMITS.body}</small>
           </span>
-          <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={NOTICE_LIMITS.body} rows={8} placeholder="일시·장소·대상처럼 꼭 알아야 할 것을 적어 주세요" />
+          {/* 처음엔 3줄 → 쓰는 만큼 늘어남 (화면 40%까지, CSS field-sizing). 작은 화면에서도 창 전체가 스크롤 없이 보이게 (12/09 강사님 피드백) */}
+          <textarea value={body} onChange={(e) => setBody(e.target.value)} maxLength={NOTICE_LIMITS.body} rows={3} placeholder="일시·장소·대상처럼 꼭 알아야 할 것을 적어 주세요" />
         </label>
 
         <div className="nt-field" title="날짜를 넣으면 공지 대상자의 캘린더에 보여요">
@@ -140,21 +141,6 @@ export default function NoticeEditor({ notice, rooms, defaultRoomId = '', onClos
               </>
             )}
           </div>
-        </div>
-
-        <div className="nt-options">
-          <label className="nt-check" title="누가 아직 안 읽었는지 보고, 다시 알릴 수 있어요">
-            <input type="checkbox" checked={must} onChange={(e) => setMust(e.target.checked)} />
-            <span>
-              <strong>필독</strong>
-            </span>
-          </label>
-          <label className="nt-check" title="게시판 맨 앞에 계속 보여요">
-            <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
-            <span>
-              <strong>맨 위에 고정</strong>
-            </span>
-          </label>
         </div>
 
         <div className="nt-field">
@@ -196,6 +182,17 @@ export default function NoticeEditor({ notice, rooms, defaultRoomId = '', onClos
 
         {error && <p className="form-error">{error}</p>}
         <div className="nt-footer">
+          {/* 필독 · 고정은 버튼 줄 왼쪽에 (따로 한 줄을 쓰지 않게) */}
+          <div className="nt-options">
+            <label className="nt-check" title="누가 아직 안 읽었는지 보고, 다시 알릴 수 있어요">
+              <input type="checkbox" checked={must} onChange={(e) => setMust(e.target.checked)} />
+              <span>필독</span>
+            </label>
+            <label className="nt-check" title="게시판 맨 앞에 계속 보여요">
+              <input type="checkbox" checked={pinned} onChange={(e) => setPinned(e.target.checked)} />
+              <span>맨 위에 고정</span>
+            </label>
+          </div>
           <button type="button" className="nt-cancel" onClick={onClose}>
             취소
           </button>

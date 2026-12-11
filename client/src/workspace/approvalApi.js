@@ -109,7 +109,7 @@ export function myLeader(people, me) {
   if (!me?.department || me.position === '팀장') return null;
   return people.find((p) => p.id !== me.id && p.department === me.department && p.position === '팀장') ?? null;
 }
-export const personText = (p) => (p ? `${p.nickname} · ${p.department ?? '부서 없음'} ${p.position ?? '사원'}` : '');
+export const personText = (p) => (p ? `${p.nickname} · ${p.department ?? '부서 없음'} ${p.title ?? p.position ?? '사원'}` : '');
 
 // 바꾸기: 끝나면 목록을 다시 받는다 (실패해도)
 const change = async (fn, docNo) => {

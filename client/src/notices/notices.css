@@ -198,26 +198,28 @@ body .tt-page.nt-page button.nt-gcal:disabled { cursor: default; }
 .nt-when-allday { display: inline-flex; align-items: center; gap: 5px; font-size: 13.5px; cursor: pointer; }
 .nt-when-allday input { margin: 0; accent-color: var(--primary); }
 .dialog.dialog-wide.nt-editor { width: min(560px, 100%); max-height: 90vh; }
-.nt-form { display: flex; flex-direction: column; gap: 14px; }
+.nt-form { display: flex; flex-direction: column; gap: 12px; }
 .nt-field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; font-weight: 600; }
 .nt-field > span { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .nt-field small { font-weight: 400; color: var(--muted); }
 .nt-field input, .nt-field select, .nt-field textarea { padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); font: inherit; font-size: 14px; font-weight: 400; }
-.nt-field textarea { resize: vertical; min-height: 120px; line-height: 1.6; }
+/* 내용: 처음 3줄 → 쓰는 만큼 늘어남 (field-sizing 을 모르는 브라우저는 3줄 + 손으로 늘리기)
+   최대 높이 = 창 최대(90vh) - 나머지 칸(약 510px) → 글이 길어도 창은 화면 안, 내용칸 안에서만 스크롤 */
+.nt-field textarea { resize: vertical; min-height: 84px; max-height: max(84px, calc(90vh - 510px)); line-height: 1.6; field-sizing: content; }
 .nt-field input:focus, .nt-field select:focus, .nt-field textarea:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent); }
-.nt-options { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.nt-check { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
-.nt-check:has(input:checked) { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: color-mix(in srgb, var(--primary) 6%, transparent); }
+/* 필독 · 고정: 버튼 줄 왼쪽의 작은 알약 */
+.nt-options { display: flex; flex-wrap: wrap; gap: 6px; margin-right: auto; }
+.nt-check { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 999px; font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.nt-check:has(input:checked) { border-color: color-mix(in srgb, var(--primary) 45%, transparent); background: color-mix(in srgb, var(--primary) 6%, transparent); color: var(--primary); }
 .nt-check input { margin: 0; accent-color: var(--primary); }
-.nt-check span { display: flex; flex-direction: column; gap: 2px; font-size: 13.5px; }
 .nt-attach { align-self: flex-start; height: 32px; padding: 0 12px; border: 1px dashed var(--border); border-radius: 8px; background: none; font: inherit; font-size: 13px; font-weight: 600; color: var(--primary); cursor: pointer; }
 .nt-attach:hover { background: color-mix(in srgb, var(--primary) 6%, transparent); }
 .nt-file-remove { flex: none; height: 28px; padding: 0 10px; border: none; border-radius: 8px; background: none; font: inherit; font-size: 12.5px; color: var(--muted); cursor: pointer; }
 .nt-file-remove:hover { background: #fdecea; color: #d93025; }
-.nt-footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.nt-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .nt-cancel { height: 36px; padding: 0 16px; border: none; border-radius: 999px; background: none; font: inherit; font-size: 14px; font-weight: 600; color: var(--muted); cursor: pointer; }
 .nt-cancel:hover { background: #f1f3f5; color: var(--text); }
 .nt-primary { height: 36px; padding: 0 20px; border: none; border-radius: 999px; background: var(--primary); color: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .nt-primary:hover:not(:disabled) { filter: brightness(0.95); }
 .nt-primary:disabled { opacity: 0.5; cursor: default; }
-@media (max-width: 560px) { .nt-options { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .nt-options { width: 100%; } }

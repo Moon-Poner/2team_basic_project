@@ -7,7 +7,7 @@ import LoginPage from './pages/LoginPage.jsx';
 import SignupPage from './pages/SignupPage.jsx';
 import FindAccountPage from './pages/FindAccountPage.jsx';
 import PasswordPage from './pages/PasswordPage.jsx';
-import AdminAccountsPage from './pages/AdminAccountsPage.jsx';
+import AdminPage from './pages/admin/AdminPage.jsx';
 import ChatWidget from './chat/ChatWidget.jsx';
 import ProfilePage from './pages/ProfilePage.jsx';
 import DrivePage from './pages/DrivePage.jsx';
@@ -65,7 +65,9 @@ export default function App() {
             {/* 아이디·비밀번호 찾기 · 비밀번호 바꾸기 · 계정 관리(관리자) — 2026-12-09 */}
             <Route path="/find" element={<FindAccountPage />} />
             <Route path="/password" element={<RequireAuth><PasswordPage /></RequireAuth>} />
-            <Route path="/admin/accounts" element={<RequireAuth><AdminAccountsPage /></RequireAuth>} />
+            {/* 관리자 페이지 (관리자 이상): /admin/org · accounts · users · policy */}
+            <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />
+            <Route path="/admin/:tab" element={<RequireAuth><AdminPage /></RequireAuth>} />
             <Route path="/profile" element={<RequireAuth><ProfilePage /></RequireAuth>} />
             <Route path="/drive" element={<RequireAuth><DrivePage /></RequireAuth>} />
             <Route path="/drive/trash" element={<RequireAuth><DrivePage key="trash" trash /></RequireAuth>} />

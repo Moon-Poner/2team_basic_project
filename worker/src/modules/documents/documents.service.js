@@ -4,6 +4,7 @@ import { findFile } from '../drive/drive.service.js';
 import { checkRange, isDate } from '../calendar/calendar.rules.js';
 import { nowKst, addDays, daysBetween } from '../meetings/meetings.rules.js';
 import { cleanDoc, checkStatus, cleanNote, cleanReason, LIMITS, DIR_LABEL, FIRST_STATUS, DONE_STATUS, WITHDRAWN, ALL_STATUSES, CLOSED_SQL, badRequest, forbidden, notFound } from './documents.rules.js';
+import { isAdmin } from '../../lib/roles.js';
 
 // 공문 대장. 화면(REST, documents.routes.js)과 봇 도구(bot/tools/documents.js)가 같은 함수를 쓴다. 모두 "누가 하는지(user)"를 받는다
 //   listDocs(user, { dir, status, q, mine, offset, limit }) → { docs, total, counts, myOpen }
@@ -21,7 +22,6 @@ import { cleanDoc, checkStatus, cleanNote, cleanReason, LIMITS, DIR_LABEL, FIRST
 //         fileIds, replyCount, noteCount, canEdit, canDelete, mineAssigned }
 // 보기: 직원 누구나. 실시간: 바뀌면 모두에게 document:changed (화면이 다시 받음)
 
-const isAdmin = (u) => u.role === 'admin';
 const SELECT = `SELECT d.id, d.dir, d.doc_no AS docNo, d.title, d.org, d.org_ref AS orgRef, d.doc_date AS docDate, d.body, d.status,
   d.department, d.assignee_id AS assigneeId, a.nickname AS assigneeName, a.department AS assigneeDept, d.due_date AS dueDate,
   d.reply_to AS replyTo, d.cc, d.signer, d.created_by AS createdById, c.nickname AS creatorName, d.sent_at AS sentAt, d.done_at AS doneAt,

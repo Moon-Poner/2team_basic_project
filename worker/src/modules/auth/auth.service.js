@@ -6,7 +6,7 @@ import { hashPassword, verifyPassword } from '../../lib/crypto.js';
 // 화면에 내보내도 되는 칸만 (password_hash 는 절대 내보내지 않음)
 // 본인에게 돌려주는 칸 (로그인·내 정보·프로필 수정). email·phone 은 본인만 — 남에게는 publicProfile 만
 // (예외: 사내 전화번호·회사 메일은 프로필 카드 GET /api/users/:userId 에서 같은 회사 사람에게 보여 줌)
-const PUBLIC_COLUMNS = `id, username, nickname, department, role, position, avatar_url AS avatarUrl,
+const PUBLIC_COLUMNS = `id, username, nickname, department, role, position, title, avatar_url AS avatarUrl,
   work_email AS workEmail, google_email AS googleEmail, office_phone AS officePhone, mobile_phone AS mobilePhone, created_at AS createdAt,
   must_change_password AS mustChangePassword`; // 임시 비밀번호로 들어온 사람 → 새 비밀번호부터 (0011, 본인에게만)
 
@@ -16,7 +16,8 @@ export const publicProfile = (u) => ({
   nickname: u.nickname,
   department: u.department,
   role: u.role,
-  position: u.position ?? null, // 직책 (사원 · 팀장, 비어 있으면 사원) — 결재선 자동 채움 · 전결에 씀
+  position: u.position ?? null, // 팀원 · 팀장급 (사원 · 팀장, 비어 있으면 사원) — 결재선 자동 채움 · 전결 · 주간보고 확인에 씀
+  title: u.title ?? u.position ?? null, // 직책 이름 (대리 · 과장 … 최종 관리자가 관리하는 목록, 0014) — 화면에 보이는 직책
   avatarUrl: u.avatarUrl ?? null,
 });
 

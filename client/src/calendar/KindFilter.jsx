@@ -2,8 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 
 // 일정 추가(+) 왼쪽의 "보일 일정" 버튼 → 버튼 바로 위에 말풍선으로 체크칸이 올라온다
 //   kinds: [[key, { label, color }]], hidden: Set(꺼진 종류), onToggle(key), onShowAll()
+//   tone: 'pastel' | 'vivid' (일정 색 — 연한 바탕 / 진한 바탕), onTone(tone)
 //   바깥을 누르거나 Esc 를 누르면 닫힘. 하나라도 꺼져 있으면 버튼에 작은 점
-export default function KindFilter({ kinds, hidden, onToggle, onShowAll }) {
+const TONES = [
+  ['pastel', '파스텔'],
+  ['vivid', '진하게'],
+];
+
+export default function KindFilter({ kinds, hidden, onToggle, onShowAll, tone, onTone }) {
   const [open, setOpen] = useState(false);
   const box = useRef(null);
 
@@ -51,6 +57,16 @@ export default function KindFilter({ kinds, hidden, onToggle, onShowAll }) {
               </li>
             ))}
           </ul>
+          {onTone && (
+            <div className="tt-kf-tone" role="radiogroup" aria-label="일정 색">
+              <span>색</span>
+              {TONES.map(([k, label]) => (
+                <button key={k} type="button" role="radio" aria-checked={tone === k} className={tone === k ? 'on' : ''} onClick={() => onTone(k)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
       <button

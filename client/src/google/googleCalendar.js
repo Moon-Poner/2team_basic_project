@@ -89,7 +89,7 @@ function nextDay(key) {
   return t.toISOString().slice(0, 10);
 }
 export function googleTemplateUrl(ev) {
-  const dates = ev.allDay ? `${compact(ev.date)}/${compact(nextDay(ev.endDate ?? ev.date))}` : `${compact(ev.date, ev.start)}/${compact(ev.date, ev.end)}`;
+  const dates = ev.allDay ? `${compact(ev.date)}/${compact(nextDay(ev.endDate ?? ev.date))}` : `${compact(ev.date, ev.start)}/${compact(ev.endDate ?? ev.date, ev.end)}`;
   const params = new URLSearchParams({ action: 'TEMPLATE', text: ev.title, dates, ctz: 'Asia/Seoul', details: [ev.description, 'TAVO 에서 추가'].filter(Boolean).join('\n\n') });
   if (ev.location) params.set('location', ev.location);
   return `https://calendar.google.com/calendar/render?${params}`;

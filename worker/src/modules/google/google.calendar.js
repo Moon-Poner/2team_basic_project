@@ -73,16 +73,32 @@ function toItems(ev, from, to) {
   };
   if (ev.start?.date) {
     const end = ev.end?.date ?? shiftDay(ev.start.date, 1); // 구글 종일 일정의 end 는 "다음 날" (그날은 빼고)
+    // 여러 날 일정: 날짜마다 한 줄씩 주되, 달력에서 한 막대로 이어 그리게 시작 · 끝(포함)을 같이 줌
+    const last = shiftDay(end, -1);
+    const span = last > ev.start.date ? { spanKey: ev.id, spanStart: ev.start.date, spanEnd: last } : {};
     const items = [];
     for (let d = ev.start.date; d < end && items.length < 62; d = shiftDay(d, 1)) {
-      if (d >= from && d <= to) items.push({ ...base, id: `${ev.id}:${d}`, date: d, time: '종일', end: null, allDay: true });
+      if (d >= from && d <= to) items.push({ ...base, ...span, id: `${ev.id}:${d}`, date: d, time: '종일', end: null, allDay: true });
     }
     return items;
   }
   const start = ev.start?.dateTime;
   if (!start) return [];
   // timeZone 을 넘겨서 받았으므로 "2026-12-03T10:00:00+09:00" 처럼 우리 시간대 글자로 온다
-  return [{ ...base, id: ev.id, date: start.slice(0, 10), time: start.slice(11, 16), end: ev.end?.dateTime?.slice(11, 16) ?? null, allDay: false }];
+  const day = start.slice(0, 10);
+  const endAt = ev.end?.dateTime ?? '';
+  // 끝나는 날 (다음 날 00:00 에 끝나면 그 전날까지)
+  const lastDay = endAt && endAt.slice(11, 16) === '00:00' ? shiftDay(endAt.slice(0, 10), -1) : endAt.slice(0, 10);
+  if (!lastDay || lastDay <= day) {
+    return day >= from && day <= to ? [{ ...base, id: ev.id, date: day, time: start.slice(11, 16), end: endAt.slice(11, 16) || null, allDay: false }] : [];
+  }
+  // 여러 날 시각 일정 (12/15 09:00 ~ 12/17 18:00): 날마다 하나씩, 첫날만 시작 시각 · 나머지는 종일처럼. 달력은 spanKey 로 한 막대
+  const span = { spanKey: ev.id, spanStart: day, spanEnd: lastDay };
+  const items = [];
+  for (let d = day; d <= lastDay && items.length < 62; d = shiftDay(d, 1)) {
+    if (d >= from && d <= to) items.push({ ...base, ...span, id: `${ev.id}:${d}`, date: d, time: d === day ? start.slice(11, 16) : '종일', end: null, allDay: false });
+  }
+  return items;
 }
 
 // from~to (YYYY-MM-DD, 둘 다 포함) 사이의 내 일정
@@ -113,7 +129,7 @@ export async function listEvents(userId, from, to) {
 
 const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
-// 일정 추가. { title, date, allDay, endDate(종일, 포함), start·end('HH:MM'), location, description }
+// 일정 추가. { title, date, allDay, endDate(포함, 시각 일정도 여러 날 가능), start·end('HH:MM'), location, description }
 export async function createEvent(userId, input) {
   const title = text(input?.title, 100);
   if (!title) throw badRequest('일정 제목을 적어 주세요.');
@@ -130,9 +146,12 @@ export async function createEvent(userId, input) {
     end = { date: shiftDay(last, 1) };
   } else {
     if (!TIME_RE.test(input.start ?? '') || !TIME_RE.test(input.end ?? '')) throw badRequest('시각은 HH:MM 으로 보내 주세요.');
-    if (input.end <= input.start) throw badRequest('끝나는 시각이 시작보다 늦어야 해요.');
+    const last = input.endDate ?? input.date;
+    if (!isDate(last) || last < input.date) throw badRequest('끝나는 날이 시작하는 날보다 앞이에요.');
+    if (daysBetween(input.date, last) > 31) throw badRequest('일정은 31일까지만 넣을 수 있어요.');
+    if (last === input.date && input.end <= input.start) throw badRequest('끝나는 시각이 시작보다 늦어야 해요.');
     start = { dateTime: `${input.date}T${input.start}:00`, timeZone: tz };
-    end = { dateTime: `${input.date}T${input.end}:00`, timeZone: tz };
+    end = { dateTime: `${last}T${input.end}:00`, timeZone: tz };
   }
 
   const description = [text(input.description, 500), '— TAVO 에서 추가한 일정'].filter(Boolean).join('\n\n');

@@ -78,19 +78,52 @@ const toMeetingItem = (b) => ({
 });
 // 공문 회신 기한 (내 담당 · 내 부서 담당 · 내가 등록한 것, 처리 안 끝난 것)
 const toDocItem = (d) => ({ id: `d${d.id}`, date: d.dueDate, time: '종일', title: `[회신 기한] ${d.title}`, kind: 'document', to: `/w/request?id=${d.id}`, doc: d });
-const toGoogleItem = (e) => ({ id: `g${e.id}`, date: e.date, time: e.time, end: e.end, title: e.title, kind: 'google', link: e.link, location: e.location });
+const toGoogleItem = (e) => ({
+  id: `g${e.id}`,
+  date: e.date,
+  time: e.time,
+  end: e.end,
+  title: e.title,
+  kind: 'google',
+  link: e.link,
+  location: e.location,
+  ...(e.spanKey ? { spanKey: `g${e.spanKey}`, spanStart: e.spanStart, spanEnd: e.spanEnd } : {}),
+});
 // 캘린더 일정: 내 것(mine, 누르면 수정) / 남이 부서·전체에 공개한 것(shared, 보기만, 이름 표시)
+// 여러 날 시각 일정(12/15 09:00 ~ 12/17 18:00)은 시작하는 날만 시작 시각, 이어지는 날은 종일처럼. 끝 시각은 같은 날일 때만 옆에 보여 줌
 const toMineItem = (e) => ({
   id: `m${e.id}:${e.day}`,
   date: e.day,
-  time: e.allDay ? '종일' : e.start,
+  time: e.allDay || e.day !== e.date ? '종일' : e.start,
+  ...(e.endDate && e.endDate > e.date && !e.allDay ? { end: '' } : {}),
   title: e.mine ? e.title : `${e.owner.nickname} · ${e.title}`,
   kind: e.mine ? 'mine' : 'shared',
   color: colorHex(e.color),
   event: e,
+  ...(e.endDate && e.endDate > e.date ? { spanKey: `m${e.id}`, spanStart: e.date, spanEnd: e.endDate } : {}),
 });
+// 여러 날 일정(spanKey · spanStart · spanEnd 가 있음)은 달력에서 날짜마다 따로가 아니라 한 막대로 이어 그린다 (12/09 강사님 피드백)
+const isSpan = (e) => Boolean(e.spanKey);
+const MAX_CHIPS = 4; // 달력 한 칸에 보이는 일정 줄 수 (넘치면 +N)
 const itemColor = (e) => e.color ?? EVENT_KINDS[e.kind].color;
 const toHolidayItem = ([date, name]) => ({ id: `h${date}`, date, time: '종일', title: name, kind: 'holiday' });
+
+// 일정 색: 기본은 파스텔(연한 바탕 + 진한 글씨), '진하게'는 예전처럼 진한 바탕 + 흰 글씨. 이 브라우저에 기억 (보일 일정 말풍선에서 고름)
+const TONE_KEY = 'teamtalk.calTone';
+const readTone = () => {
+  try {
+    return localStorage.getItem(TONE_KEY) === 'vivid' ? 'vivid' : 'pastel';
+  } catch {
+    return 'pastel';
+  }
+};
+const saveTone = (tone) => {
+  try {
+    localStorage.setItem(TONE_KEY, tone);
+  } catch {
+    // 저장 못 해도 이번에는 바뀜
+  }
+};
 
 // 일정 추가(+) 왼쪽 버튼의 말풍선에서 종류별로 보이기·숨기기 (이 브라우저에 기억, 저장소가 막혀 있으면 이번만)
 const HIDDEN_KEY = 'teamtalk.calHidden';
@@ -260,6 +293,7 @@ export function CalendarPage({ toast }) {
   const holidayOf = (key) => (hidden.has('holiday') ? null : holidays.get(key));
   const holidayItems = [...holidays].map(toHolidayItem);
 
+  const [tone, setTone] = useState(readTone); // 'pastel' | 'vivid'
   const [dayOpen, setDayOpen] = useState(null); // 'YYYY-MM-DD'
   const [editor, setEditor] = useState(null); // { event } 수정 | { date } 추가
   const [viewing, setViewing] = useState(null); // 남이 공유한 일정 보기
@@ -269,7 +303,17 @@ export function CalendarPage({ toast }) {
   // 시연 일정: endDate 가 있으면(최종 승인된 휴가 등) 날짜마다 펼친다. first: 그 일정이 시작하는 날인지
   const demoItems = useMemo(
     () => [
-      ...state.events.flatMap((e) => (e.endDate ? spreadByDay([e], e.date, e.endDate).map((x) => ({ ...x, id: `${e.id}:${x.day}`, date: x.day, first: x.day === e.date })) : [e])),
+      ...state.events.flatMap((e) =>
+        e.endDate
+          ? spreadByDay([e], e.date, e.endDate).map((x) => ({
+              ...x,
+              id: `${e.id}:${x.day}`,
+              date: x.day,
+              first: x.day === e.date,
+              ...(e.endDate > e.date ? { spanKey: `demo${e.id}`, spanStart: e.date, spanEnd: e.endDate } : {}),
+            }))
+          : [e],
+      ),
     ],
     [state.events],
   );
@@ -284,7 +328,45 @@ export function CalendarPage({ toast }) {
   ].filter(shown);
   // 같은 날 안에서: 종일 먼저, 그다음 시각 순
   const order = (a, b) => (a.time === '종일' ? -1 : 0) - (b.time === '종일' ? -1 : 0) || a.time.localeCompare(b.time);
-  const byDay = (key) => all.filter((e) => e.date === key).sort(order);
+  // 날짜별로 한 번만 묶어 둠 (칸마다 · 주마다 전체를 다시 훑지 않게)
+  const byDate = new Map();
+  for (const e of all) {
+    const list = byDate.get(e.date);
+    if (list) list.push(e);
+    else byDate.set(e.date, [e]);
+  }
+  const byDay = (key) => [...(byDate.get(key) ?? [])].sort(order);
+  // 여러 날 일정 막대의 줄(레인): 주(달력 한 줄)마다 먼저 시작 · 긴 일정부터 위 줄에. 같은 일정은 그 주 안에서 같은 줄
+  //   lanes[주 번호] = { of: Map(spanKey → { lane: 줄 번호, end: 그 주에서 끝나는 칸 0~6 }), count: 줄 수 }
+  const lanes = (() => {
+    const out = [];
+    const weeks = Math.ceil((first + days) / 7);
+    for (let w = 0; w < weeks; w += 1) {
+      const segs = new Map(); // spanKey → { start, end, item } (그 주 안 칸 번호 0~6)
+      for (let dow = 0; dow < 7; dow += 1) {
+        const d = w * 7 + dow - first + 1;
+        if (d < 1 || d > days) continue;
+        const key = `${ym}-${String(d).padStart(2, '0')}`;
+        for (const e of byDate.get(key) ?? []) {
+          if (!isSpan(e) || e.kind === 'holiday') continue;
+          const seg = segs.get(e.spanKey);
+          if (seg) seg.end = dow;
+          else segs.set(e.spanKey, { start: dow, end: dow, item: e });
+        }
+      }
+      const sorted = [...segs.entries()].sort(([, a], [, b]) => a.item.spanStart.localeCompare(b.item.spanStart) || b.item.spanEnd.localeCompare(a.item.spanEnd) || a.start - b.start);
+      const laneEnds = []; // 줄마다 마지막으로 찬 칸
+      const of = new Map();
+      for (const [k, seg] of sorted) {
+        let lane = laneEnds.findIndex((end) => end < seg.start);
+        if (lane < 0) lane = laneEnds.length;
+        laneEnds[lane] = seg.end;
+        of.set(k, { lane, end: seg.end });
+      }
+      out.push({ of, count: laneEnds.length });
+    }
+    return out;
+  })();
   const move = (n) => {
     const d = new Date(y, m - 1 + n, 1);
     setYm(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
@@ -378,7 +460,7 @@ export function CalendarPage({ toast }) {
         <div className="tt-cal-searchcell">
           <CalendarSearchBox query={query} onChange={setQuery} />
         </div>
-          <div className="tt-cal">
+          <div className={`tt-cal ${tone === 'vivid' ? 'tone-vivid' : ''}`}>
             {/* 달 넘기기: 달력 양옆에 흐릿한 화살표 (마우스를 올리면 진해짐) */}
             <button type="button" className="tt-cal-side prev" onClick={() => move(-1)} aria-label="이전 달" title="이전 달">
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -400,8 +482,14 @@ export function CalendarPage({ toast }) {
             ))}
             {Array.from({ length: days }, (_, i) => {
               const key = keyOf(i + 1);
-              const evs = byDay(key).filter((e) => e.kind !== 'holiday'); // 공휴일은 날짜 옆 빨간 글씨로
+              const dayEvs = byDay(key).filter((e) => e.kind !== 'holiday'); // 공휴일은 날짜 옆 빨간 글씨로
               const dow = (first + i) % 7;
+              // 여러 날 막대는 그 주의 정해진 줄에 (빈 줄은 자리만 비워 둬서 옆 날짜와 높이가 맞게), 하루 일정은 그 아래
+              const week = lanes[Math.floor((first + i) / 7)] ?? { of: new Map(), count: 0 };
+              const laneRows = Array.from({ length: Math.min(week.count, MAX_CHIPS) }, (_, l) => dayEvs.find((e) => isSpan(e) && week.of.get(e.spanKey)?.lane === l) ?? null);
+              const singles = dayEvs.filter((e) => !isSpan(e));
+              const singleRoom = Math.max(0, MAX_CHIPS - laneRows.length);
+              const hiddenCount = dayEvs.filter((e) => isSpan(e) && week.of.get(e.spanKey)?.lane >= MAX_CHIPS).length + Math.max(0, singles.length - singleRoom);
               const holiday = holidayOf(key);
               return (
                 <div
@@ -426,10 +514,20 @@ export function CalendarPage({ toast }) {
                       </span>
                     )}
                   </span>
-                  {evs.slice(0, 4).map((e) => (
+                  {laneRows.map((e, l) => {
+                    // 막대는 그 주에서 처음 보이는 칸(시작하는 날 · 주 첫 칸 · 달 첫날)에서 그 주 끝까지 한 덩어리로 그리고, 나머지 칸은 자리만 비워 둠
+                    const head = e && (e.date === e.spanStart || dow === 0 || i === 0);
+                    if (!head) return <span key={`lane${l}`} className="tt-cal-lane-gap" aria-hidden="true" />;
+                    const segEnd = Math.min(week.of.get(e.spanKey).end, dow + (days - 1 - i)); // 그 주 · 그 달 안에서 끝나는 칸
+                    const span = segEnd - dow + 1;
+                    const endsHere = e.spanEnd <= keyOf(i + span); // 막대가 이 주 안에서 끝남 → 오른쪽 둥글게
+                    const cls = ['tt-cal-ev', 'tt-cal-span', e.date === e.spanStart ? 'span-start' : '', endsHere ? 'span-end' : '', words.length && !matchesSearch(e, words) ? 'is-dim' : ''];
+                    return <EventChip key={e.id} e={e} className={cls.filter(Boolean).join(' ')} span={span} onOpen={openEvent} />;
+                  })}
+                  {singles.slice(0, singleRoom).map((e) => (
                     <EventChip key={e.id} e={e} className={`tt-cal-ev ${words.length && !matchesSearch(e, words) ? 'is-dim' : ''}`} onOpen={openEvent} />
                   ))}
-                  {evs.length > 4 && <small className="muted tt-cal-more">+{evs.length - 4}</small>}
+                  {hiddenCount > 0 && <small className="muted tt-cal-more">+{hiddenCount}</small>}
                 </div>
               );
             })}
@@ -446,6 +544,11 @@ export function CalendarPage({ toast }) {
               const none = new Set();
               saveHidden(none);
               setHidden(none);
+            }}
+            tone={tone}
+            onTone={(next) => {
+              saveTone(next);
+              setTone(next);
             }}
           />
           {/* 일정 추가: 달력 바로 아래 줄 오른쪽 동그란 버튼 (날짜 칸을 가리지 않게) */}
@@ -538,8 +641,8 @@ function dayLabel(e) {
 }
 
 // 달력 칸 안의 일정 한 줄. 내 일정은 누르면 수정 창, 공지는 공지 화면, 구글 일정은 구글 캘린더에서 열림
-function EventChip({ e, className, onOpen }) {
-  const style = { '--c': itemColor(e) };
+function EventChip({ e, className, onOpen, span }) {
+  const style = { '--c': itemColor(e), ...(span ? { '--span': span } : {}) }; // span: 여러 날 막대가 덮는 칸 수 (그 주 안)
   const title = `${e.time} ${e.title}`;
   if (e.kind === 'mine' || e.kind === 'shared') {
     return (
