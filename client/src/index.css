@@ -522,7 +522,8 @@ button.widget-room-title:hover { background: var(--d-fill, #f5f3ef); }
 .perm-help { font-size: 12px; margin: 6px 0 0; }
 
 /* ── 11단계: 채팅 파일 카드 · 파일 공유 창 ── */
-.file-card { display: inline-flex; align-items: center; gap: 10px; min-width: 200px; max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: left; vertical-align: middle; }
+/* 최소 폭 (2026-12-14): 200px 고정 → 칸이 그보다 좁으면 칸 폭까지만 (좁은 대화 칸에서 가로 스크롤 생기던 것) */
+.file-card { display: inline-flex; align-items: center; gap: 10px; min-width: min(200px, 100%); max-width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); color: var(--text); text-align: left; vertical-align: middle; }
 .msg-mine .file-card { color: var(--text); }
 .file-card.locked { color: var(--muted); background: var(--d-fill, #f6f7f9); }
 .file-card-icon { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); line-height: 1; flex-shrink: 0; }
